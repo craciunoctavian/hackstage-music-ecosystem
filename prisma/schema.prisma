@@ -8,7 +8,8 @@ datasource db {
 }
 
 // Auth's foreign key, CHECK constraints and RLS are maintained in SQL migrations.
-// Do not use `prisma db push` with this intentionally application-only model.
+// Review tables, immutable-history triggers and RPCs are SQL-managed as well.
+// Do not use `prisma db push` with this intentionally partial application model.
 model HubProfile {
   id          String   @id @db.Uuid
   displayName String   @map("display_name")

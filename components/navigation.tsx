@@ -52,7 +52,7 @@ export function Navigation() {
   const nav = <nav onClick={() => setMobile(false)} aria-label="Main navigation">
     <div>
       {links.map(({ href, name, icon: Icon }) =>
-        <Link key={href} href={href} className="nav-item" aria-current={path === href ? "page" : undefined}>
+        <Link key={href} href={href} className="nav-item" aria-current={path === href || (href === "/projects" && path.startsWith("/projects/")) ? "page" : undefined}>
           <Icon />{name}
         </Link>)}
     </div>

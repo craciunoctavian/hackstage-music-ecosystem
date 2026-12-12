@@ -1,4 +1,5 @@
-import { createContext, useContext } from "react"
+import { createContext, useContext, type RefObject } from "react"
+import type { ReviewPlaybackOptions } from "../lib/review-playback"
 import type { Track, TrackId, Playlist } from "@/lib/music"
 
 export type Panel =
@@ -11,6 +12,9 @@ export interface Hub {
   current: Track
   playing: boolean
   play: (track: Track, list?: Track[]) => void
+  audio: RefObject<HTMLAudioElement | null>
+  reviewPlay: (track: Track, options?: ReviewPlaybackOptions) => void
+  stopReview: (projectId: string) => void
   queue: Track[]
   recent: Track[]
   library: Track[]

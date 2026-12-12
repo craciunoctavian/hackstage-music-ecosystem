@@ -8,6 +8,7 @@ import { useHub } from "./hub-context"
 import { useAccount } from "./account"
 import { Avatar, Cover, PlayIcon, TrackGrid } from "./tracks"
 import { Button } from "./ui/button"
+import { ReviewProjects } from "./review-projects"
 
 function FeaturedProject() {
   const [index, setIndex] = useState(0)
@@ -76,7 +77,7 @@ export function Home() {
     <FeaturedProject />
     <section><Heading title="Recently played" href="/recent" /><TrackGrid items={recent.slice(0, 6)} preview /></section>
     <section><Heading title="Artists to discover" href="/explore" /><ArtistGrid preview /></section>
-    <section><Heading title="Your projects" href="/projects" /><ProjectGrid /></section>
+    <section><Heading title="Sample projects" href="/projects" /><ProjectGrid /></section>
   </>
 }
 
@@ -89,7 +90,15 @@ export function Explore() {
 }
 
 export function Projects() {
-  return <><h1>Your projects</h1><ProjectGrid /></>
+  return <>
+    <h1>Your projects</h1>
+    <ReviewProjects />
+    <section>
+      <Heading title="Sample projects" />
+      <p className="muted mb-4">Demo catalog projects. These are separate from your private review workspaces.</p>
+      <ProjectGrid />
+    </section>
+  </>
 }
 
 export function Recent() {

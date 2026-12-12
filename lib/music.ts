@@ -19,6 +19,8 @@ export type Track = {
   duration: number
   bpm?: number
   key?: string
+  reviewProjectId?: string
+  reviewVersionId?: string
 }
 
 function demo(id: number, title: string, credits: number[], duration: number, bpm: number, key: string): Track {
@@ -74,6 +76,7 @@ export function toggleTrack(ids: TrackId[], id: TrackId) {
 }
 
 export function byline(track: Track) {
+  if (track.reviewProjectId) return "Project mix · members only"
   if (!track.credits.length) return track.src.startsWith("blob:") ? "Local preview" : "Private upload"
   return track.credits.map(id => artists[id].name).join(", ")
 }

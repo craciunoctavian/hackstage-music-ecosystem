@@ -34,8 +34,28 @@ const access = "hs-access";
 const refresh = "hs-refresh";
 const verifier = "hs-pkce";
 const sessionTime = 60 * 60 * 24 * 30;
+const reviewFunctions = new Set([
+    "hub_review_list",
+    "hub_review_create",
+    "hub_review_workspace",
+    "hub_review_member",
+    "hub_review_version",
+    "hub_review_comment",
+    "hub_review_resolve",
+    "hub_review_decide",
+    "hub_review_split",
+    "hub_review_sign",
+    "hub_review_media",
+]);
 
-export function configuration() {
+type Configuration = {
+    url: string;
+    key: string;
+    google: boolean;
+    mediaKey?: string;
+};
+
+export function configuration(): Configuration | null {
     const url = (
         process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL
     )
@@ -46,11 +66,24 @@ export function configuration() {
         process.env.SUPABASE_PUBLISHABLE_KEY
     )?.trim();
     if (!url || !key || !key.startsWith("sb_publishable_")) return null;
-    return { url, key, google: process.env.SUPABASE_GOOGLE_ENABLED === "true" };
+    const secret = process.env.SUPABASE_SECRET_KEY?.trim();
+    const legacy = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+    const mediaKey = secret?.startsWith("sb_secret_")
+        ? secret
+        : legacy &&
+            /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(legacy)
+          ? legacy
+          : undefined;
+    return {
+        url,
+        key,
+        mediaKey,
+        google: process.env.SUPABASE_GOOGLE_ENABLED === "true",
+    };
 }
 
-// Only Supabase's public key and the signed-in user's credentials reach the API.
-// All requests use the caller's row-level policies, including Storage URL signing.
+// Auth, data, and RPC requests always use the public key and caller credentials.
+// Only exact review-media signing uses the server-only key, after RPC authorization.
 export class Supabase {
     private config: NonNullable<ReturnType<typeof configuration>>;
     private jar: Jar;
@@ -98,6 +131,46 @@ export class Supabase {
         });
         if (!response.ok) {
             const problem = await response.json().catch(() => null);
+            if (
+                path.startsWith("/rest/v1/rpc/") &&
+                reviewFunctions.has(path.slice("/rest/v1/rpc/".length))
+            ) {
+                switch (problem?.code) {
+                    case "PGRST202":
+                    case "PGRST205":
+                    case "42P01":
+                        throw new HubError(
+                            503,
+                            "Review workspaces aren’t ready. Apply the database migrations with npm run db:push, then try again.",
+                        );
+                    case "P0002":
+                        throw new HubError(
+                            404,
+                            "This review item is unavailable.",
+                        );
+                    case "42501":
+                        throw new HubError(
+                            403,
+                            "You don’t have permission to change this review item.",
+                        );
+                    case "22023":
+                        throw new HubError(
+                            422,
+                            "Check the review details and try again.",
+                        );
+                    case "40001":
+                    case "23505":
+                        throw new HubError(
+                            409,
+                            "This review changed. Reload it and try again.",
+                        );
+                }
+                if (response.status === 403)
+                    throw new HubError(
+                        403,
+                        "You don’t have permission to access this review item.",
+                    );
+            }
             if (
                 (path.startsWith("/rest/v1/hub_profiles?") ||
                     path.startsWith("/rest/v1/hub_audio?")) &&
@@ -301,6 +374,76 @@ export class Supabase {
             undefined,
             token,
         );
+    }
+
+    async reviewRpc<T>(
+        name: string,
+        args: Record<string, unknown>,
+        token: string,
+    ): Promise<T> {
+        if (!reviewFunctions.has(name))
+            throw new HubError(422, "Invalid review action.");
+        if (!token) throw new HubError(401, "Please sign in again.");
+        return this.request<T>("/rest/v1/rpc/" + name, args, token);
+    }
+
+    async reviewMediaUrl(token: string, ownerId: string, file: string) {
+        // The route must first obtain this exact locator from caller-JWT hub_review_media.
+        // Never accept a client-supplied path for this privileged signing operation.
+        const uuid =
+            /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+        const mix =
+            /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.(mp3|wav|flac|m4a|ogg|webm|aac)$/;
+        if (
+            typeof ownerId !== "string" ||
+            ownerId.length !== 36 ||
+            !uuid.test(ownerId) ||
+            typeof file !== "string" ||
+            file !== file.trim() ||
+            !mix.test(file)
+        )
+            throw new HubError(404, "This review audio is unavailable.");
+        if (!token) throw new HubError(401, "Please sign in again.");
+        const mediaKey = this.config.mediaKey;
+        if (!mediaKey)
+            throw new HubError(
+                503,
+                "Review audio signing isn’t configured. Set server-only SUPABASE_SECRET_KEY (sb_secret_) or legacy SUPABASE_SERVICE_ROLE_KEY; never expose it with NEXT_PUBLIC_.",
+            );
+        const path = "/object/sign/hub-audio/" + ownerId + "/" + file;
+        let response: Response;
+        try {
+            response = await fetch(this.config.url + "/storage/v1" + path, {
+                method: "POST",
+                cache: "no-store",
+                headers: {
+                    apikey: mediaKey,
+                    ...(!mediaKey.startsWith("sb_secret_") && {
+                        Authorization: "Bearer " + mediaKey,
+                    }),
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ expiresIn: 60 }),
+                signal: AbortSignal.timeout(15000),
+            });
+        } catch {
+            throw new HubError(
+                503,
+                "Review audio is unavailable. Try again shortly.",
+            );
+        }
+        if (!response.ok)
+            throw new HubError(
+                response.status === 429 ? 429 : 502,
+                "Couldn’t authorize this review audio.",
+            );
+        const result = await response.json().catch(() => null);
+        if (
+            typeof result?.signedURL !== "string" ||
+            !result.signedURL.startsWith(path + "?")
+        )
+            throw new HubError(502, "Couldn’t authorize this review audio.");
+        return this.config.url + "/storage/v1" + result.signedURL;
     }
 
     async signedUrl(user: User, token: string, file: string, upload: boolean) {

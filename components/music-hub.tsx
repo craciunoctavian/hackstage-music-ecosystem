@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { advance, catalogPreferences, initialPlaylists, shuffled, toggleTrack, tracks, type Playlist, type Track, type TrackId } from "@/lib/music"
 import { getUploads } from "@/lib/hub-client"
+import { ReviewError, reviewRequest } from "@/lib/review-client"
+import { switchReviewAudio, type ReviewPlaybackOptions } from "@/lib/review-playback"
 import { useAccount } from "./account"
 import { HubContext, type Panel } from "./hub-context"
 import { Navigation } from "./navigation"
@@ -17,6 +19,8 @@ export function MusicHub({ children }: { children: ReactNode }) {
   const previews = useRef(new Set<string>())
   const [playing, setPlaying] = useState(false)
   const [current, setCurrent] = useState(tracks[0])
+  const currentTrack = useRef(tracks[0])
+  const pendingSource = useRef<(() => void) | null>(null)
   const [library, setLibrary] = useState(tracks)
   const [recent, setRecent] = useState(tracks.slice(1))
   const [queue, setQueue] = useState(tracks)
@@ -56,6 +60,7 @@ export function MusicHub({ children }: { children: ReactNode }) {
     })
     return () => {
       active = false
+      pendingSource.current?.()
       el?.pause()
       urls.forEach(url => URL.revokeObjectURL(url))
       urls.clear()
@@ -67,6 +72,79 @@ export function MusicHub({ children }: { children: ReactNode }) {
     el.volume = volume
     el.muted = muted
   }, [])
+
+  const stopReview = useCallback((projectId: string) => {
+    const retained = (items: Track[]) => items.filter(track => track.reviewProjectId !== projectId)
+    setQueue(old => {
+      const next = retained(old)
+      return next.length ? next : tracks
+    })
+    setOrder(old => {
+      const next = retained(old)
+      return next.length ? next : tracks
+    })
+    setRecent(retained)
+    if (currentTrack.current.reviewProjectId === projectId) {
+      pendingSource.current?.()
+      pendingSource.current = null
+      audio.current?.pause()
+      if (audio.current) {
+        audio.current.src = tracks[0].src
+        audio.current.load()
+      }
+      currentTrack.current = tracks[0]
+      setCurrent(tracks[0])
+      setPlaying(false)
+    }
+  }, [])
+
+  const reviewPlay = useCallback((track: Track, options: ReviewPlaybackOptions = {}) => {
+    if (!audio.current) return
+    pendingSource.current?.()
+    currentTrack.current = track
+    setCurrent(track)
+    setQueue([track])
+    setOrder([track])
+    setError("")
+    pendingSource.current = switchReviewAudio(audio.current, track, options, setError)
+  }, [])
+
+  // Keep checking even after leaving the workspace: the persistent player must not
+  // retain a revoked project merely because its page is no longer mounted.
+  useEffect(() => {
+    const projectId = current.reviewProjectId
+    if (!projectId || !accountId) return
+    let active = true
+    let pending: AbortController | null = null
+    async function check() {
+      if (pending) return
+      const task = new AbortController()
+      pending = task
+      try {
+        await reviewRequest(accountId!, "workspace", { projectId }, task.signal)
+      } catch (cause) {
+        if (active && !task.signal.aborted) {
+          stopReview(projectId!)
+          setError(cause instanceof ReviewError && [401, 403, 404].includes(cause.status)
+            ? "Project access ended. Its mixes were removed from the player."
+            : "Couldn’t recheck project access. Playback stopped; refresh before trying again.")
+        }
+      } finally {
+        if (pending === task) pending = null
+      }
+    }
+    const initial = window.setTimeout(() => void check(), 0)
+    const timer = window.setInterval(() => void check(), 10000)
+    const focus = () => { void check() }
+    window.addEventListener("focus", focus)
+    return () => {
+      active = false
+      pending?.abort()
+      clearTimeout(initial)
+      clearInterval(timer)
+      window.removeEventListener("focus", focus)
+    }
+  }, [accountId, current.reviewProjectId, stopReview])
 
   function save(nextLikes: TrackId[], lists: Playlist[]) {
     setLikes(nextLikes)
@@ -84,9 +162,12 @@ export function MusicHub({ children }: { children: ReactNode }) {
 
   function start(track: Track, restart = false) {
     const el = audio.current!
+    pendingSource.current?.()
+    pendingSource.current = null
     setError("")
-    if (track !== current) {
+    if (track !== currentTrack.current) {
       el.src = track.src
+      currentTrack.current = track
       setCurrent(track)
     } else if (restart) el.currentTime = 0
     el.play().catch(err => {
@@ -116,15 +197,24 @@ export function MusicHub({ children }: { children: ReactNode }) {
     play(track, [track])
   }
 
-  return <HubContext.Provider value={{ current, playing, play, queue, recent, library, playlists, likes, like, open }}>
+  return <HubContext.Provider value={{ current, playing, play, audio, reviewPlay, stopReview, queue, recent, library, playlists, likes, like, open }}>
     <Navigation />
     <main>{children}</main>
     <audio ref={audio} preload="metadata" src={tracks[0].src}
       onPlaying={() => {
         setPlaying(true)
-        setRecent(old => old[0] === current ? old : [current, ...old.filter(t => t !== current)])
+        const track = currentTrack.current
+        setRecent(old => old[0]?.id === track.id ? old : [track, ...old.filter(t => t.id !== track.id)])
       }}
       onPause={() => setPlaying(false)}
+      onError={() => {
+        const projectId = currentTrack.current.reviewProjectId
+        if (projectId) stopReview(projectId)
+        setPlaying(false)
+        setError(projectId
+          ? "This mix is unavailable. Refresh the project to check access."
+          : "Audio is unavailable. Try another track or format.")
+      }}
       onEnded={() => skip(1, true)}
     />
     <Player audio={audio} setOutput={setOutput} seek={time => { audio.current!.currentTime = time }} skip={skip} expanded={panel?.kind === "expanded"}

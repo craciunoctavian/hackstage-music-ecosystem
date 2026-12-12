@@ -1,6 +1,6 @@
 # Hackstage Music Hub
 
-A Next.js App Router prototype for browsing songs, listening across pages and revisiting music projects.
+A Next.js App Router music hub with a shared player and private, versioned mix-review workspaces.
 
 ## Run locally
 
@@ -20,7 +20,7 @@ Open [localhost:3000](http://localhost:3000). No API keys or external services a
 3. Open a track’s options to like it or add it to a playlist. Demo likes and playlists stay in this browser.
 4. Choose Upload to preview audio privately in the current tab. The browser reads the file using a local object URL. Reloading clears uploaded tracks.
 
-The artist profiles, project activity and music metadata are demo data. The audio files are original synthesized instrumentals. Music DNA, Connect and Content Studio are upcoming tools. Authentication and private cloud uploads are optional and require the backend setup below.
+The sample artist profiles, sample projects and catalog music metadata are demo data. The audio files are original synthesized instrumentals. Private review projects on `/projects` are separate, persisted records. Music DNA, Connect and Content Studio remain upcoming tools. Authentication, private cloud uploads and review workspaces require the backend setup below.
 
 ## Cloud database setup
 
@@ -43,6 +43,42 @@ npm run db:status
 
 Do not use this recovery procedure for an unrelated database, mark missing objects as installed, or reset a database to resolve this error.
 
+## Private mix review
+
+Apply the additive review migration with `npm run db:push` after reviewing the SQL. It creates seven review tables, member-scoped row-level policies, and transactional RPCs. Review data is deliberately SQL-managed; do not use `prisma db push` to reconcile it with the smaller Prisma model.
+
+Review playback also needs **server-only `SUPABASE_SECRET_KEY`** (`sb_secret_…`), or a legacy `SUPABASE_SERVICE_ROLE_KEY` JWT, in the server environment. Restart/redeploy after configuring it. Never prefix this key with `NEXT_PUBLIC_`, send it to the browser, or commit it. Normal authentication and database requests still use the publishable key and the signed-in user's JWT. Only exact-object media signing uses the server key, after caller-authorized RPC checks.
+
+This boundary is intentional: collaborators receive no direct Storage SELECT policy. Granting that policy would also let them sign arbitrary-duration links or copy a shared source into their own folder. The web route issues 60-second playback links instead; old links can remain usable until expiry, and already received audio cannot be recalled. The shared player rechecks project access every 10 seconds and on window focus, including after navigating away from the workspace, and stops/clears review tracks if access fails. Background browser timer throttling can delay that client check. This is not immediate-cutoff proxy streaming or copy prevention.
+
+### Try the review flow
+
+1. Sign in as A, open **Projects**, and create a private review project.
+2. Import one of A's private uploads or upload a new mix. A successful delivery verifies the Storage metadata and creates an immutable numbered version; retries reuse a request key. Local blob previews cannot be delivered.
+3. Grant B's existing **verified account** reviewer access using its complete email address. This is an explicit owner grant, not a token-based invitation/acceptance flow. Use separate browser profiles for A and B.
+4. As B, click the actual decoded waveform or enter an exact time/range, then add a note at **53 seconds** on v1. Reply, jump to the note, and resolve/reopen it. A listener cannot comment; a reviewer cannot deliver or approve a mix.
+5. As A, change B to editor. B can upload v2 with a change summary. Use **A/B comparison** to switch while retaining position, volume and paused/playing state; the position clamps to the target duration. v1's note stays on v1 even if v2 is shorter.
+6. As A, approve v2 or request changes. Approval records actor/version/time and is separate from the latest draft. New deliveries do not silently replace the approved mix; concurrent stale decisions return a conflict.
+7. Propose **master** and **composition** splits separately. Each sheet must total **100.00% = 10,000 integer basis points**, with unique named member accounts. Every party accepts only their own share in that exact revision. A new revision retains old history and starts with no sign-offs. Export the agreement/decision audit as JSON when needed.
+8. Remove B. New workspace/media/comment requests must fail; B's player and workspace clear when the app detects revocation. A's public/demo player remains available.
+
+Mix approval and split sign-offs do **not** authorize publication, licensing, downloads, stems, voice synthesis, or analysis. Shared access covers linked mix versions only; unrelated private uploads remain private.
+
+### Current review limits
+
+- Notes support points/ranges, one-level threaded replies and resolution. Attachments and mention notifications are not implemented.
+- Credits are named project-member contributions on master/composition sheets. External/non-member signatories, supporting-document uploads and legal e-signature integration are not implemented.
+- Versions finalize over existing Storage objects and validated stored size/type/duration metadata. There is no server-side audio decoder/checksum pipeline, general-purpose asset/stem catalog, or restore-old-version action yet.
+- The waveform uses real Web Audio decoding, with bounded downloads and a memory-budget fallback to the exact-time controls. Browser format/CORS failures do not fabricate peaks. No second playback element is introduced.
+- There is no public release, fan preview or licensing action in this workspace. Hosted auth/Storage configuration and the two-browser-profile acceptance demo still require verification against your deployment.
+- The existing Prisma configuration still requires `DIRECT_URL` when generating the client, including during installation/build. This review feature does not change that bootstrap requirement.
+
+### Database tests and rollback
+
+`npm test` runs offline domain, playback-transition, real-route/mock-transport and Supabase helper tests. The separate [`tests/review-rls.sql`](tests/review-rls.sql) fixture must be run with `psql -X -v ON_ERROR_STOP=1 -f tests/review-rls.sql` **only against a disposable local Supabase/test database**, after applying both migrations. It inserts synthetic Auth/Storage metadata inside a transaction and rolls everything back. It checks owner/editor/reviewer/listener/outsider/anonymous access, immutable history, version retries/conflicts, timed notes, approvals, split consent and revocation. It does not upload actual audio or test Storage HTTP/signing. A local PostgreSQL run with minimal Auth/Storage stand-ins passed 172 assertions; the fixture is not automatically run by `npm test`. Production HTTP smoke checks with dummy cloud configuration also verified the projects routes, invalid-ID 404, signed-out media 404, missing-session 401, and cross-origin POST rejection. These checks do not replace the hosted two-account browser demo.
+
+For a production backout, roll back the application first and leave the additive review tables/history in place. Existing owner-only audio routes and the demo catalog remain independent. Do not reset the database, drop shared data, edit an applied migration, or mark it unapplied merely to back out the UI. Export/back up review history and prepare a separately reviewed dependency-ordered removal migration if destructive cleanup is ever required.
+
 ## Checks
 
 ```sh
@@ -52,4 +88,4 @@ npm run build
 npm start
 ```
 
-The test suite checks catalog files, playback order, repeat, shuffle, search, playlist changes, and which tracks persist after reload. The Inter typeface is distributed under the license in [public/inter-LICENSE.txt](public/inter-LICENSE.txt).
+The test suite checks catalog files, playback order, repeat, shuffle, search, playlist changes, preview persistence, review request validation, waveform peaks, A/B transitions, split rules, and the review API/media authorization boundary using mocked upstream services. `npm run build -- --webpack` is also available when the default Turbopack build cannot bind its CSS worker port in a restricted environment. The Inter typeface is distributed under the license in [public/inter-LICENSE.txt](public/inter-LICENSE.txt).
