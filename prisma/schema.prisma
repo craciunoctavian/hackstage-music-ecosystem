@@ -1,0 +1,20 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Auth's foreign key, CHECK constraints and RLS are maintained in SQL migrations.
+// Do not use `prisma db push` with this intentionally application-only model.
+model HubProfile {
+  id          String   @id @db.Uuid
+  displayName String   @map("display_name")
+  roles       String[]
+  genre       String   @default("")
+  bio         String   @default("")
+
+  @@map("hub_profiles")
+}
