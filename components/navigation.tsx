@@ -16,6 +16,7 @@ import {
     ListMusic,
     LogOut,
     Menu as MenuIcon,
+    MessageSquare,
     Plus,
     Radio,
     Search,
@@ -26,6 +27,7 @@ import {
 } from "lucide-react";
 import { homeRole } from "@/lib/roles";
 import { useAccount } from "./account";
+import { useConnectCounts } from "./connect-counts";
 import { useHub } from "./hub-context";
 import { Cover } from "./tracks";
 import { Button } from "./ui/button";
@@ -37,6 +39,8 @@ const links = [
     { href: "/discover", name: "Fan Discovery", icon: Radio },
     { href: "/library", name: "My Library", icon: Library },
     { href: "/projects", name: "Projects", icon: Folder },
+    { href: "/messages", name: "Messages", icon: MessageSquare },
+    { href: "/alerts", name: "Alerts", icon: Bell },
 ];
 
 function Brand() {
@@ -66,7 +70,7 @@ export function Navigation() {
         "Your account";
     const role = homeRole(account?.profile);
     const path = usePathname();
-    const [unread, setUnread] = useState(true);
+    const counts = useConnectCounts(account?.id);
     const [mobile, setMobile] = useState(false);
     useEffect(() => {
         function shortcuts(e: KeyboardEvent) {
@@ -98,6 +102,20 @@ export function Navigation() {
                     >
                         <Icon />
                         {name}
+                        {href === "/messages" && counts.messages > 0 && (
+                            <small
+                                aria-label={`${counts.messages} unread messages`}
+                            >
+                                {counts.messages > 99 ? "99+" : counts.messages}
+                            </small>
+                        )}
+                        {href === "/alerts" && counts.alerts > 0 && (
+                            <small
+                                aria-label={`${counts.alerts} unread alerts`}
+                            >
+                                {counts.alerts > 99 ? "99+" : counts.alerts}
+                            </small>
+                        )}
                     </Link>
                 ))}
             </div>
@@ -111,10 +129,14 @@ export function Navigation() {
                     <Dna />
                     Music DNA
                 </Link>
-                <span className="nav-item" title="Coming soon">
+                <Link
+                    href="/connect"
+                    className="nav-item"
+                    aria-current={path === "/connect" ? "page" : undefined}
+                >
                     <Users />
                     Connect
-                </span>
+                </Link>
                 <span className="nav-item" title="Coming soon">
                     <Clapperboard />
                     Content Studio
@@ -187,15 +209,16 @@ export function Navigation() {
                     <span>Upload</span>
                 </Button>
                 <button
-                    aria-label="Notifications"
+                    aria-label={
+                        counts.alerts
+                            ? `Alerts: ${counts.alerts} unread`
+                            : "Alerts"
+                    }
                     className="bell"
-                    onClick={() => {
-                        setUnread(false);
-                        open({ kind: "notifications" });
-                    }}
+                    onClick={() => open({ kind: "notifications" })}
                 >
                     <Bell size={21} />
-                    {unread && <i />}
+                    {counts.alerts > 0 && <i />}
                 </button>
                 {!account ? (
                     <button

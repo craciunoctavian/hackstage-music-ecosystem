@@ -19,6 +19,7 @@
         "db:auth:setup": "prisma db execute --file prisma/setup-auth.sql",
         "db:media:setup": "prisma db execute --file prisma/setup-media.sql",
         "db:review:setup": "prisma db execute --file prisma/setup-review.sql",
+        "db:connect:setup": "prisma db execute --file prisma/setup-connect.sql",
         "db:push": "prisma migrate deploy",
         "db:sync": "npm run db:push && npm run db:generate",
         "db:status": "prisma migrate status",

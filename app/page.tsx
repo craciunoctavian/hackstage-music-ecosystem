@@ -1,3 +1,3 @@
-import { Home } from "@/components/dashboard"
+import { Home } from "@/components/dashboard";
 
-export default Home
+export default Home;
