@@ -157,7 +157,8 @@ select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002
 select pg_temp.review_assert(public.hub_review_workspace(pg_temp.review_id('project')) ->> 'role' = 'reviewer', 'B has reviewer workspace');
 select pg_temp.review_assert((select count(*) = 1 from public.hub_review_projects), 'member project SELECT RLS allows');
 select pg_temp.review_assert((select count(id) = 1 from public.hub_review_versions), 'member version SELECT RLS allows safe columns');
-select pg_temp.review_assert(public.hub_review_media(pg_temp.review_id('v1')) = '{"owner_id":"10000000-0000-4000-8000-000000000001","file":"20000000-0000-4000-8000-000000000001.wav"}'::jsonb, 'media exposes exact locator only to member');
+-- setup-plugin.sql adds a "bucket" key; the locator itself must be unchanged.
+select pg_temp.review_assert(public.hub_review_media(pg_temp.review_id('v1')) - 'bucket' = '{"owner_id":"10000000-0000-4000-8000-000000000001","file":"20000000-0000-4000-8000-000000000001.wav"}'::jsonb, 'media exposes exact locator only to member');
 select pg_temp.review_assert((select count(*) = 0 from storage.objects where id = '30000000-0000-4000-8000-000000000001'), 'authorized media locator does not grant B direct Storage SELECT on A mix');
 select pg_temp.review_assert((select count(*) = 0 from storage.objects where id = '30000000-0000-4000-8000-000000000003'), 'unlinked A upload is NOT shared');
 select pg_temp.review_assert((select count(*) = 1 from storage.objects where id = '30000000-0000-4000-8000-000000000004'), 'B retains direct Storage SELECT on their own upload');

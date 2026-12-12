@@ -779,3 +779,106 @@
         transition: none;
     }
 }
+
+/* Hackstage Studio plugin: stems, presets, recommendations, device pairing */
+.studio-assets {
+    display: grid;
+    gap: 14px;
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px solid var(--review-border);
+}
+.studio-assets h3,
+.review-root h2 svg {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+.studio-list {
+    display: grid;
+    gap: 8px;
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+}
+.studio-item {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 12px;
+    background: #100f17;
+    border: 1px solid var(--review-border);
+    border-radius: 12px;
+    min-width: 0;
+}
+.studio-item strong {
+    overflow-wrap: anywhere;
+}
+.studio-play {
+    display: inline-grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    flex: none;
+    color: #f2eef9;
+    background: #a478ff2e;
+    border: 1px solid #b48aff55;
+    border-radius: 999px;
+}
+.studio-play:hover:not(:disabled) {
+    background: #a478ff55;
+}
+.studio-rec {
+    display: grid;
+    gap: 4px;
+    padding: 12px 14px;
+    background: #100f17;
+    border: 1px solid var(--review-border);
+    border-radius: 12px;
+}
+.studio-form {
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px solid var(--review-border);
+}
+.review-root textarea.studio-json {
+    min-height: 140px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+}
+.studio-connect {
+    display: grid;
+    gap: 18px;
+    max-width: 760px;
+}
+.review-root input.studio-code {
+    max-width: 220px;
+    font-size: 20px;
+    letter-spacing: 0.18em;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+/* globals.css makes <strong> a block; keep emphasis inline in running text. */
+.review-root p strong,
+.studio-connect p strong {
+    display: inline;
+    white-space: normal;
+    overflow: visible;
+}
+.studio-connect h1,
+.review-root h1:has(> svg) {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.review-root p svg {
+    display: inline;
+    vertical-align: -3px;
+}
+.studio-item .review-text-button,
+.studio-rec .review-text-button,
+.review-panel > .review-text-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}

@@ -46,6 +46,8 @@ import {
 import { useAccount } from "./account";
 import { useHub } from "./hub-context";
 import { ReviewWaveform, reviewTime } from "./review-waveform";
+import { PluginCard, RecommendationsPanel, VersionAssets } from "./studio-panels";
+import type { StudioPreset } from "@/lib/studio";
 import { Button } from "./ui/button";
 import "./review.css";
 
@@ -102,6 +104,7 @@ function Workspace({
     const [busy, setBusy] = useState("");
     const [selectedId, setSelectedId] = useState("");
     const [synced, setSynced] = useState("");
+    const [presetSeed, setPresetSeed] = useState<{ preset: StudioPreset; name: string; at: number } | null>(null);
     const alive = useRef(false);
     const read = useRef<AbortController | null>(null);
     const write = useRef<AbortController | null>(null);
@@ -454,6 +457,15 @@ function Workspace({
                                                 after a second delivery.
                                             </p>
                                         )}
+                                        <VersionAssets
+                                            key={"assets:" + selected.id}
+                                            workspace={workspace}
+                                            version={selected}
+                                            accountId={accountId}
+                                            onUsePreset={(preset, name) =>
+                                                setPresetSeed({ preset, name, at: Date.now() })
+                                            }
+                                        />
                                     </>
                                 ) : (
                                     <div className="review-empty">
@@ -464,6 +476,12 @@ function Workspace({
                                     </div>
                                 )}
                             </section>
+                            <RecommendationsPanel
+                                workspace={workspace}
+                                version={selected}
+                                accountId={accountId}
+                                seed={presetSeed}
+                            />
                             <section
                                 className="review-panel"
                                 aria-labelledby="review-history-title"
@@ -674,6 +692,7 @@ function Workspace({
                             </section>
                         </div>
                         <aside className="review-side-column">
+                            <PluginCard role={workspace.role} />
                             {canDeliver(workspace.role) && (
                                 <Delivery
                                     workspace={workspace}

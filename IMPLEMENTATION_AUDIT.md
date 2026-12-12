@@ -66,7 +66,7 @@ The PDF's historical test counts are not the current checkout's counts. Current 
 | 20        | Proposed additive database schema            | **Baseline only**        | Basic `hub_profiles`, a Storage-backed `hub_audio` view, and private bucket policies exist. The proposed application entities do not.                                                                              |
 | 21        | Platform endpoints                           | **Baseline only**        | Only `POST /api/account`, `GET /auth/callback`, and `GET /api/audio/[file]` exist. Equivalent endpoints/workflows for the proposed new resources were not found.                                                   |
 | 22        | Music DNA platform contract                  | **Missing**              | No jobs, consent, result callback, version-scoped display, or contract fixture.                                                                                                                                    |
-| 23        | Plugin platform contract                     | **Missing**              | No pairing, scoped devices, upload intents, atomic completion, or contract fixture.                                                                                                                                |
+| 23        | Plugin platform contract                     | **Implemented (local)**  | prisma/setup-plugin.sql: pairing, scoped devices, bundle upload intents (mix, stems, presets), atomic completion, recommendations; tests/plugin-rls.sql and tests/plugin-api.test.mjs. Hosted verification pending. |
 | 24        | Release demo and deployment                  | **Not accepted**         | Local checks partly pass, but the private review workflow cannot be completed. Hosted and production access checks remain unverified.                                                                              |
 
 ## P0 / first-delivery blockers
@@ -217,7 +217,7 @@ The successful production build lists only these pages: `/`, `/explore`, `/libra
 | Cursor feed, cleared previews, eligible votes, permitted reports          | Missing.                                                                                                      |
 | Renders, teams, orders, licenses                                          | Missing.                                                                                                      |
 | Analysis create/status and authenticated DNA results callback             | Missing.                                                                                                      |
-| Plugin pairing, scoped upload preparation/completion, device revocation   | Missing.                                                                                                      |
+| Plugin pairing, scoped upload preparation/completion, device revocation   | Implemented: setup-plugin.sql, /api/plugin/*, /plugin page. Verified locally, not yet on hosted Supabase.     |
 
 The PDF treats new route names as proposals; this finding is about absent capabilities, not insistence on a particular URL spelling. Existing error handling sanitizes upstream failures and hides unavailable audio with 404. Conflict/validation behavior for the new resources cannot be assessed because those resources do not exist.
 

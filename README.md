@@ -211,6 +211,46 @@ All inserts run in one transaction, after collision checks. Reruns insert only m
 
 To verify a deployment, use two browser profiles: publish and administratively approve an opt-in listing for B; send A’s introduction; confirm A cannot fetch a thread before acceptance; accept as B; exchange messages and check unread/read state; block, then confirm new fetches and alert deep links fail. Separately confirm that accepting never makes either account a project member. No hosted database setup is performed automatically by the build.
 
+## Hackstage Studio plugin connection
+
+The Hackstage Studio plugin (separate C++ repository) connects to a project. The artist sends a mix with any stems and the vocal-chain presets from their DAW as a new review version. Engineers who are project members listen, then send chain **recommendations** that the artist auditions, applies or declines in the plugin.
+
+### Setup
+
+1. Run the additive database setup **after** Auth, media and review setup, as the trusted database administrator. Review the SQL first.
+
+   ```sh
+   npm run db:plugin:setup
+   ```
+
+   It creates the private `hub-plugin-uploads` bucket (WAV only, 200 MiB per file), five tables with RLS and no client grants, ten service-only device RPCs and nine account RPCs. It also replaces `hub_review_media`, so playback signs the object in the bucket it actually lives in (the result gains a `bucket` key).
+2. Set server-only `SUPABASE_SECRET_KEY` (the same key review playback uses). The plugin routes call device RPCs with it after hashing the device token, and sign exact Storage objects.
+3. Optional: set `CRON_SECRET` (16+ characters) and schedule `GET /api/plugin/cleanup` hourly with `Authorization: Bearer $CRON_SECRET` (for example a Vercel Cron job). It deletes files from uploads that were never finished.
+
+### Flow
+
+| Who | What |
+|---|---|
+| Artist, in the plugin | **Connect to Hackstage** shows a code such as `GLD3-ZFWS` and opens `/plugin?code=…`. |
+| Artist, on `/plugin` | Signs in, picks one of the projects they **own**, approves. The plugin receives a 90-day device token scoped to that project. Devices are listed there and can be disconnected at once. |
+| Artist, in the plugin | **Send to Hackstage**: exactly one mix WAV, up to 32 stems, up to 16 presets. The server hashes and measures every stored file before it creates the version, atomically, with its stems and presets. |
+| Engineer, in the project | Plays the mix and each stem (owner, editor and reviewer; not listener), copies presets, and sends a recommendation: title, note and preset JSON (from the plugin's **Copy JSON**, or started from an uploaded preset). |
+| Artist, in the plugin | Sees recommendations, auditions with A/B against their own chain, applies or declines. The engineer sees the status. The owner can also mark it on the web. |
+
+Connecting an engineer to an artist uses the existing tools: they meet through Connect, then the owner adds the engineer to the project as a **reviewer**. Recommending never grants project access.
+
+### Security
+
+- Pairing codes, poll secrets and device tokens are random. Only their SHA-256 hashes are stored. A code lasts 10 minutes and can be approved once, by a verified account, for a project it owns. At most 100 pairings can be pending.
+- Device RPCs are executable by `service_role` only. Every call re-checks that the device isn't revoked or expired, that the owner is still verified, and that the owner still owns the project.
+- Uploads: one mix + up to 32 stems, 200 MiB per file, 5 unfinished uploads per device, 4 GiB per owner per rolling 24 hours. Signed upload URLs only for server-generated names. A 2-hour transfer window, renewable for 24 hours. Commit is idempotent per request key and rejects stale parents, size, type or checksum mismatches, and objects in the wrong bucket.
+- Presets are validated JSON (schema 1, a chain of at most 32 modules, 64 KiB) stored in the database, never in an audio bucket.
+- Plugin routes reject browser requests (no CORS); account routes require the same origin and the signed-in account.
+
+### Verification
+
+`npm test` includes `tests/plugin-api.test.mjs` (real routes with mocked Supabase: hashing, signing, tamper and non-WAV rejection, idempotency, permission mapping, credential non-disclosure) and `tests/setup-plugin.test.mjs` (static SQL checks). Run `psql -X -v ON_ERROR_STOP=1 -f tests/plugin-rls.sql` **only against a disposable local Supabase-shaped database** after all four setups. It rolls back. A local PostgreSQL 16 run with Auth/Storage stand-ins passed 184 plugin assertions, with review (172), connect (179) and auth (73) still passing. The plugin repository's end-to-end test drove this app's production build against that database: pair, send, play, recommend, audition, apply, revoke. It passed. Hosted Supabase Storage and a real DAW still need checking on your deployment.
+
 ## Checks
 
 ```sh
