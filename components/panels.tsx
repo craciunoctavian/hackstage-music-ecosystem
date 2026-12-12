@@ -5,6 +5,7 @@ import { Check, ChevronRight, LockKeyhole, Plus, Upload } from "lucide-react"
 import { artists, projects, searchMusic, toggleTrack, type Playlist, type Track } from "@/lib/music"
 import { addAudio } from "@/lib/hub-client"
 import { AccountPanel, useAccount } from "./account"
+import { AlertsPanel } from "./connect-alerts"
 import { useHub, type Panel } from "./hub-context"
 import { Avatar, Cover, SongList } from "./tracks"
 import { Button } from "./ui/button"
@@ -77,11 +78,7 @@ export function Panels({ panel, upload, saveLists }: Props) {
     <button className="option" onClick={() => open({ kind: "add", track: current })}>Manage playlists for {current.title}<ChevronRight size={17} /></button>
   </Modal>
 
-  if (panel.kind === "notifications") return <Modal title="Notifications" close={close}>
-    {projects.map(({ track, updated }, id) => <button key={id} className="option" onClick={() => open({ kind: "project", id })}>
-      <Cover track={track} /><span><strong>{track.title}</strong><span className="subtitle">Project updated · {updated}</span></span>
-    </button>)}
-  </Modal>
+  if (panel.kind === "notifications") return <AlertsPanel close={close} />
 
   if (panel.kind === "queue") return <Modal title="Play queue" close={close}><SongList items={queue} /></Modal>
 

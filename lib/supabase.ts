@@ -34,6 +34,24 @@ const access = "hs-access";
 const refresh = "hs-refresh";
 const verifier = "hs-pkce";
 const sessionTime = 60 * 60 * 24 * 30;
+const connectActions = new Set([
+    "directory",
+    "publish",
+    "preference",
+    "block",
+    "report",
+    "introduce",
+    "inbox",
+    "respond",
+    "thread",
+    "send",
+    "read",
+    "mute",
+    "alerts",
+    "alertRead",
+    "emailPreference",
+    "openAlert",
+]);
 const reviewFunctions = new Set([
     "hub_review_list",
     "hub_review_create",
@@ -47,6 +65,82 @@ const reviewFunctions = new Set([
     "hub_review_sign",
     "hub_review_media",
 ]);
+
+function connectSqlError(code: unknown): HubError | null {
+    switch (code) {
+        case "PGRST202":
+        case "PGRST205":
+        case "PGRST204":
+        case "42P01":
+        case "42703":
+        case "42883":
+            return new HubError(
+                503,
+                "Connect isn’t ready. Run npm run db:connect:setup on the server, then try again.",
+            );
+        case "22023":
+            return new HubError(
+                422,
+                "Check the Connect details and try again.",
+            );
+        case "P0002":
+            return new HubError(404, "This Connect item is unavailable.");
+        case "42501":
+            return new HubError(
+                403,
+                "You don’t have permission to access this Connect item.",
+            );
+        case "40001":
+        case "23505":
+            return new HubError(
+                409,
+                "This Connect item changed. Reload it and try again.",
+            );
+        case "53300":
+        case "54000":
+        case "P0429":
+            return new HubError(
+                429,
+                "Too many Connect requests. Try again in a few minutes.",
+            );
+        default:
+            return null;
+    }
+}
+
+function connectSentinelError(result: unknown): HubError | null {
+    const pending = [result];
+    while (pending.length) {
+        const value = pending.pop();
+        if (!value || typeof value !== "object") continue;
+        if (Object.hasOwn(value, "_connect_error")) {
+            const unavailable = new HubError(
+                503,
+                "The Connect service is unavailable. Try again shortly.",
+            );
+            // Only the exact top-level SQL envelope is actionable. Misplaced/malformed
+            // markers must never be mistaken for successful domain data or reach the UI.
+            const failure = (value as Record<string, unknown>)._connect_error;
+            if (
+                value !== result ||
+                Array.isArray(value) ||
+                Object.keys(value).length !== 1 ||
+                !failure ||
+                typeof failure !== "object" ||
+                Array.isArray(failure) ||
+                Object.keys(failure).length !== 1 ||
+                !Object.hasOwn(failure, "code")
+            )
+                return unavailable;
+            return (
+                connectSqlError((failure as Record<string, unknown>).code) ??
+                unavailable
+            );
+        }
+        for (const child of Object.values(value)) pending.push(child);
+    }
+    return null;
+}
 
 type Configuration = {
     url: string;
@@ -132,6 +226,26 @@ export class Supabase {
         });
         if (!response.ok) {
             const problem = await response.json().catch(() => null);
+            if (path === "/rest/v1/rpc/hub_connect") {
+                const error = connectSqlError(problem?.code);
+                if (error) throw error;
+                if (response.status === 401)
+                    throw new HubError(401, "Please sign in again.");
+                if (response.status === 403)
+                    throw new HubError(
+                        403,
+                        "You don’t have permission to access this Connect item.",
+                    );
+                if (response.status === 429)
+                    throw new HubError(
+                        429,
+                        "Too many Connect requests. Try again in a few minutes.",
+                    );
+                throw new HubError(
+                    502,
+                    "Couldn’t reach Connect. Please try again.",
+                );
+            }
             if (
                 path.startsWith("/rest/v1/rpc/") &&
                 reviewFunctions.has(path.slice("/rest/v1/rpc/".length))
@@ -427,6 +541,25 @@ export class Supabase {
             undefined,
             token,
         );
+    }
+
+    async connectRpc<T>(
+        action: string,
+        data: Record<string, unknown>,
+        token: string,
+    ): Promise<T> {
+        if (!connectActions.has(action))
+            throw new HubError(422, "Invalid Connect action.");
+        if (!token || !token.trim())
+            throw new HubError(401, "Please sign in again.");
+        const result = await this.request<unknown>(
+            "/rest/v1/rpc/hub_connect",
+            { p_action: action, p_data: data },
+            token,
+        );
+        const error = connectSentinelError(result);
+        if (error) throw error;
+        return result as T;
     }
 
     async reviewRpc<T>(
