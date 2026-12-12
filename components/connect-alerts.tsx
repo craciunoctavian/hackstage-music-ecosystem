@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
     ArrowUpRight,
     Bell,
@@ -19,8 +19,9 @@ import {
 } from "lucide-react";
 import type { ConnectAlert, ConnectAlerts } from "@/lib/connect";
 import { ConnectError, connectRequest } from "@/lib/connect-client";
+import { connectChanged, refreshConnect, watchConnect } from "@/lib/connect-poll";
 import { useAccount } from "./account";
-import { useHub } from "./hub-context";
+import { useHubActions } from "./hub-context";
 import { Button } from "./ui/button";
 import { Modal } from "./ui/dialog";
 import "./connect-inbox.css";
@@ -158,7 +159,7 @@ function AccountAlerts({
     onNavigate?: () => void;
 }) {
     const { account, loading, sessionError, reload } = useAccount();
-    const { open } = useHub();
+    const { open } = useHubActions();
     if (loading)
         return (
             <div className="ci-empty" role="status">
@@ -225,54 +226,29 @@ function AlertsList({
     const [busy, setBusy] = useState("");
     const [unavailable, setUnavailable] = useState<string[]>([]);
     const alive = useRef(false);
-    const read = useRef<AbortController | null>(null);
     const write = useRef<AbortController | null>(null);
 
-    const refresh = useCallback(async () => {
-        if (write.current) return;
-        read.current?.abort();
-        const task = new AbortController();
-        read.current = task;
-        try {
-            const result = await connectRequest<ConnectAlerts>(
-                accountId,
-                "alerts",
-                {},
-                task.signal,
-            );
-            if (alive.current && !task.signal.aborted) {
-                setData(result);
-                setError("");
-            }
-        } catch (cause) {
-            if (alive.current && !task.signal.aborted) {
-                setData(null);
-                setError(messageFor(cause));
-            }
-        }
-    }, [accountId]);
-
+    const refresh = () => refreshConnect(accountId, "alerts");
     useEffect(() => {
         alive.current = true;
-        const poll = () => {
-            if (!document.hidden) void refresh();
-        };
-        const start = window.setTimeout(poll, 0);
-        const timer = window.setInterval(poll, 10000);
-        window.addEventListener("focus", poll);
-        window.addEventListener("connect-changed", poll);
-        document.addEventListener("visibilitychange", poll);
+        const unsubscribe = watchConnect(accountId, {
+            alerts(result) {
+                if (write.current) return;
+                setData(result);
+                setError("");
+            },
+            failed(_, cause, denied) {
+                if (write.current && !denied) return;
+                setData(null);
+                setError(messageFor(cause));
+            },
+        });
         return () => {
             alive.current = false;
-            read.current?.abort();
+            unsubscribe();
             write.current?.abort();
-            clearTimeout(start);
-            clearInterval(timer);
-            window.removeEventListener("focus", poll);
-            window.removeEventListener("connect-changed", poll);
-            document.removeEventListener("visibilitychange", poll);
         };
-    }, [refresh]);
+    }, [accountId]);
 
     async function act(
         action: "alertRead" | "emailPreference" | "openAlert",
@@ -288,7 +264,6 @@ function AlertsList({
             setNotice("This alert is unavailable.");
             return;
         }
-        read.current?.abort();
         const task = new AbortController();
         write.current = task;
         setBusy(token);
@@ -355,7 +330,6 @@ function AlertsList({
                             : "Alert marked as read.",
                     );
             }
-            window.dispatchEvent(new Event("connect-changed"));
         } catch (cause) {
             if (!alive.current || task.signal.aborted) return;
             if (
@@ -382,7 +356,7 @@ function AlertsList({
             if (write.current === task) write.current = null;
             if (alive.current && !task.signal.aborted) {
                 setBusy("");
-                void refresh();
+                connectChanged(accountId);
             }
         }
     }

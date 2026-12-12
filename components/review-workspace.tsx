@@ -23,6 +23,7 @@ import {
     X,
 } from "lucide-react";
 import { addAudio } from "@/lib/hub-client";
+import { watchWorkspace } from "@/lib/workspace-poll";
 import { validFile } from "@/lib/cloud";
 import type { Track } from "@/lib/music";
 import { ReviewError, reviewRequest, reviewTrack } from "@/lib/review-client";
@@ -44,7 +45,7 @@ import {
     type SplitRevision,
 } from "@/lib/review";
 import { useAccount } from "./account";
-import { useHub } from "./hub-context";
+import { useCurrentTrack, useHubActions, useLibrary } from "./hub-context";
 import { ReviewWaveform, reviewTime } from "./review-waveform";
 import { PluginCard, RecommendationsPanel, VersionAssets } from "./studio-panels";
 import type { StudioPreset } from "@/lib/studio";
@@ -62,7 +63,7 @@ const roleOptions = ["editor", "reviewer", "listener"] as const;
 
 export function ReviewWorkspaceView({ projectId }: { projectId: string }) {
     const { account, configured } = useAccount();
-    const { open } = useHub();
+    const { open } = useHubActions();
     if (!account)
         return (
             <section className="review-root review-panel">
@@ -85,7 +86,7 @@ export function ReviewWorkspaceView({ projectId }: { projectId: string }) {
         <Workspace
             key={`${account.id}:${projectId}`}
             accountId={account.id}
-            projectId={projectId}
+            projectId={projectId.toLowerCase()}
         />
     );
 }
@@ -97,7 +98,8 @@ function Workspace({
     projectId: string;
     accountId: string;
 }) {
-    const { stopReview, reviewPlay, current } = useHub();
+    const { stopReview, reviewPlay } = useHubActions();
+    const current = useCurrentTrack();
     const [workspace, setWorkspace] = useState<ReviewWorkspace | null>(null);
     const [error, setError] = useState("");
     const [denied, setDenied] = useState(false);
@@ -106,78 +108,53 @@ function Workspace({
     const [synced, setSynced] = useState("");
     const [presetSeed, setPresetSeed] = useState<{ preset: StudioPreset; name: string; at: number } | null>(null);
     const alive = useRef(false);
-    const read = useRef<AbortController | null>(null);
+    const feed = useRef<ReturnType<typeof watchWorkspace> | null>(null);
     const write = useRef<AbortController | null>(null);
-    const stop = useRef(stopReview);
-    useEffect(() => {
-        stop.current = stopReview;
-    }, [stopReview]);
-
-    const clearAccess = useCallback(() => {
-        read.current?.abort();
-        setWorkspace(null);
-        setDenied(true);
-        stop.current(projectId);
-    }, [projectId]);
-
-    const reload = useCallback(async () => {
-        if (!alive.current || write.current) return;
-        read.current?.abort();
-        const task = new AbortController();
-        read.current = task;
-        try {
-            const next = await reviewRequest<ReviewWorkspace>(
-                accountId,
-                "workspace",
-                { projectId },
-                task.signal,
-            );
-            if (task.signal.aborted || !alive.current) return;
-            setWorkspace(next);
-            setSelectedId(
-                (previous) =>
-                    previous ||
-                    next.project.latest_version_id ||
-                    next.versions.at(-1)?.id ||
-                    "",
-            );
-            setDenied(false);
-            setSynced(new Date().toLocaleTimeString());
-        } catch (cause) {
-            if (task.signal.aborted || !alive.current) return;
-            if (
-                cause instanceof ReviewError &&
-                [401, 403, 404].includes(cause.status)
-            )
-                clearAccess();
-            setError(message(cause));
-        }
-    }, [accountId, projectId, clearAccess]);
 
     useEffect(() => {
         alive.current = true;
-        const initial = window.setTimeout(() => void reload(), 0);
-        const timer = window.setInterval(() => {
-            if (!document.hidden) void reload();
-        }, 10000);
-        const focus = () => {
-            void reload();
-        };
-        window.addEventListener("focus", focus);
+        const subscription = watchWorkspace(accountId, projectId, {
+            ready(next) {
+                if (write.current) return;
+                setWorkspace(next);
+                setSelectedId(
+                    (previous) =>
+                        previous ||
+                        next.project.latest_version_id ||
+                        next.versions.at(-1)?.id ||
+                        "",
+                );
+                setDenied(false);
+                setSynced(new Date().toLocaleTimeString());
+            },
+            failed(cause) {
+                if (
+                    cause instanceof ReviewError &&
+                    [401, 403, 404].includes(cause.status)
+                ) {
+                    setWorkspace(null);
+                    setDenied(true);
+                    stopReview(projectId);
+                }
+                setError(message(cause));
+            },
+        });
+        feed.current = subscription;
         return () => {
             alive.current = false;
-            read.current?.abort();
+            feed.current = null;
+            subscription.unsubscribe();
             write.current?.abort();
-            clearTimeout(initial);
-            clearInterval(timer);
-            window.removeEventListener("focus", focus);
         };
-    }, [reload]);
+    }, [accountId, projectId, stopReview]);
+
+    const clearAccess = useCallback(() => {
+        feed.current?.revoke(new ReviewError(403, "Audio access is no longer available."));
+    }, []);
 
     const mutate: Mutate = async (action, values) => {
         if (write.current || !alive.current)
             throw new Error("Another change is in progress.");
-        read.current?.abort();
         const task = new AbortController();
         write.current = task;
         setBusy(action);
@@ -188,21 +165,21 @@ function Workspace({
         } catch (cause) {
             if (!task.signal.aborted && alive.current) {
                 const status = cause instanceof ReviewError ? cause.status : 0;
-                if (status === 401 || status === 404) clearAccess();
+                if (status === 401 || status === 404) feed.current?.revoke(cause);
                 setError(
                     status === 409
                         ? `${message(cause)} The workspace has been refreshed. Review the current state before submitting again.`
                         : message(cause),
                 );
                 write.current = null;
-                if (status === 403 || status === 409) await reload();
+                if (status === 403 || status === 409) await feed.current?.refresh(true);
             }
             throw cause;
         } finally {
             if (write.current === task) write.current = null;
             if (alive.current && !task.signal.aborted) setBusy("");
         }
-        await reload();
+        await feed.current?.refresh(true);
     };
 
     const selected =
@@ -240,7 +217,7 @@ function Workspace({
                         disabled={!!busy}
                         onClick={() => {
                             setError("");
-                            void reload();
+                            void feed.current?.refresh();
                         }}
                     >
                         Refresh access
@@ -1162,7 +1139,7 @@ function Delivery({
     mutate: Mutate;
     busy: boolean;
 }) {
-    const { library } = useHub();
+    const library = useLibrary();
     const [source, setSource] = useState("import");
     const [importId, setImportId] = useState("");
     const [file, setFile] = useState<File | null>(null);

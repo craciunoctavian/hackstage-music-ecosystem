@@ -17,7 +17,7 @@ export async function connectRequest<T>(
   })
   const data = await response.json().catch(() => null)
   if (!response.ok) {
-    if (response.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event("hub-session"))
+    if (response.status === 401 && !signal?.aborted && typeof window !== "undefined") window.dispatchEvent(new Event("hub-session"))
     throw new ConnectError(response.status, typeof data?.error === "string" ? data.error : "Couldn’t load Connect. Try again shortly.")
   }
   return data as T

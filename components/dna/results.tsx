@@ -35,7 +35,7 @@ import {
 } from "@/lib/dna/insights"
 import { summarize, keyNames, type Span } from "@/lib/dna/signal"
 import { processTrack } from "@/lib/dna/browser"
-import { useHub } from "../hub-context"
+import { useCurrentTrack, useHubActions, usePlaying } from "../hub-context"
 import { PlayIcon } from "../tracks"
 import { type Entry, useDna } from "./session"
 import { Fingerprint, Wave, StemBalance } from "./visuals"
@@ -59,7 +59,9 @@ export function Results({
   exportButton: RefObject<HTMLButtonElement | null>
 }) {
   const { entries, setEntries, setActive, objectUrl } = useDna()
-  const { current, audio, playing, reviewPlay } = useHub()
+  const { audio, reviewPlay } = useHubActions()
+  const current = useCurrentTrack()
+  const playing = usePlaying()
   const d = song.dna,
     track = song.track
   const [selected, setSelected] = useState<Span | null>(null)

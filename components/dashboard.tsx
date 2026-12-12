@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { artists, byline, projects, tracks, trackSource } from "@/lib/music";
-import { useHub } from "./hub-context";
+import { useCurrentTrack, useHubActions, useLibrary, useLikes, usePlaying, useRecent } from "./hub-context";
 import { useAccount } from "./account";
 import { Avatar, Cover, PlayIcon, TrackGrid } from "./tracks";
 import { Button } from "./ui/button";
@@ -19,7 +19,9 @@ import { RoleHome } from "./role-home";
 
 function FeaturedProject() {
     const [index, setIndex] = useState(0);
-    const { current, playing, play, open } = useHub();
+    const { play, open } = useHubActions();
+    const current = useCurrentTrack();
+    const playing = usePlaying();
     const { track } = projects[index];
     const active = playing && current === track;
     const change = (step: number) =>
@@ -89,7 +91,7 @@ function Heading({ title, href }: { title: string; href?: string }) {
 }
 
 function ArtistGrid({ preview = false }: { preview?: boolean }) {
-    const { open } = useHub();
+    const { open } = useHubActions();
     return (
         <div className={"tiles artists" + (preview ? " preview" : "")}>
             {(preview ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 7]).map(
@@ -112,7 +114,7 @@ function ArtistGrid({ preview = false }: { preview?: boolean }) {
 }
 
 function ProjectGrid() {
-    const { open } = useHub();
+    const { open } = useHubActions();
     return (
         <div className="project-grid">
             {projects.map(({ track, stage, updated }, id) => (
@@ -135,7 +137,8 @@ function ProjectGrid() {
 }
 
 export function Home() {
-    const { recent, open } = useHub();
+    const { open } = useHubActions();
+    const recent = useRecent();
     const { account } = useAccount();
     return (
         <>
@@ -226,7 +229,7 @@ export function Projects() {
 }
 
 export function Recent() {
-    const { recent } = useHub();
+    const recent = useRecent();
     return (
         <>
             <h1>Recently played</h1>
@@ -244,7 +247,9 @@ const libraryFilters = {
 type LibraryFilter = keyof typeof libraryFilters;
 
 export function Library() {
-    const { library, likes, open } = useHub();
+    const { open } = useHubActions();
+    const library = useLibrary();
+    const likes = useLikes();
     const { account, configured } = useAccount();
     const [filter, setFilter] = useState<LibraryFilter>("all");
     const items = library.filter((track) => {

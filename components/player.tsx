@@ -3,7 +3,7 @@
 import { useEffect, useState, type RefObject } from "react"
 import { ListMusic, Maximize2, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume1, Volume2, VolumeX } from "lucide-react"
 import { byline, clock } from "@/lib/music"
-import { useHub } from "./hub-context"
+import { useCurrentTrack, useDiscoveryHook, useHubActions, usePlaying } from "./hub-context"
 import { Cover, Like, PlayIcon } from "./tracks"
 import { Modal } from "./ui/dialog"
 
@@ -21,7 +21,10 @@ type PlayerProps = {
 }
 
 export function Player({ audio, seek, togglePlayback, setOutput, skip, expanded, shuffle, toggleShuffle, repeat, toggleRepeat }: PlayerProps) {
-  const { current, playing, play, hook, open } = useHub()
+  const { play, open } = useHubActions()
+  const current = useCurrentTrack()
+  const playing = usePlaying()
+  const hook = useDiscoveryHook()
   const [time, setTime] = useState(0)
   const [volume, setVolume] = useState(0.75)
   const [muted, setMuted] = useState(false)

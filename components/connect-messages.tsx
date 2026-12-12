@@ -34,8 +34,9 @@ import type {
     Introduction,
 } from "@/lib/connect";
 import { ConnectError, connectRequest } from "@/lib/connect-client";
+import { connectChanged, refreshConnect, watchConnect } from "@/lib/connect-poll";
 import { useAccount } from "./account";
-import { useHub } from "./hub-context";
+import { useHubActions } from "./hub-context";
 import { Button } from "./ui/button";
 import { Modal } from "./ui/dialog";
 import "./connect-inbox.css";
@@ -76,7 +77,6 @@ const requestStatus = (request: Introduction) =>
     new Date(request.expires_at).getTime() <= Date.now()
         ? "expired"
         : request.status;
-const changed = () => window.dispatchEvent(new Event("connect-changed"));
 
 type WriteResult<T> =
     | { ok: true; value: T }
@@ -120,7 +120,7 @@ function useMessageWriter(accountId: string) {
                     task.signal,
                 );
                 if (!alive.current || task.signal.aborted) return null;
-                changed();
+                connectChanged(accountId);
                 return { ok: true, value };
             } catch (cause) {
                 if (!alive.current || task.signal.aborted) return null;
@@ -145,7 +145,7 @@ function useMessageWriter(accountId: string) {
 
 export function MessagesPage() {
     const { account, loading, sessionError, reload } = useAccount();
-    const { open } = useHub();
+    const { open } = useHubActions();
     return (
         <div className="ci-root">
             <header className="ci-page-heading">
@@ -214,33 +214,11 @@ function MessagesInbox({ accountId }: { accountId: string }) {
     const [direction, setDirection] = useState<"all" | "incoming" | "outgoing">(
         "all",
     );
-    const read = useRef<AbortController | null>(null);
     const lastSearch = useRef<string | null>(null);
     const highlighted = useRef<HTMLDivElement | null>(null);
     const scrolled = useRef<string | null>(null);
 
-    const refresh = useCallback(async () => {
-        read.current?.abort();
-        const task = new AbortController();
-        read.current = task;
-        try {
-            const result = await connectRequest<ConnectInbox>(
-                accountId,
-                "inbox",
-                {},
-                task.signal,
-            );
-            if (isAlive() && !task.signal.aborted) {
-                setInbox(result);
-                setError("");
-            }
-        } catch (cause) {
-            if (isAlive() && !task.signal.aborted) {
-                setInbox(null);
-                setError(messageFor(cause));
-            }
-        }
-    }, [accountId, isAlive]);
+    const refresh = () => refreshConnect(accountId, "inbox");
 
     const syncLocation = useCallback(() => {
         if (lastSearch.current === window.location.search) return;
@@ -272,26 +250,22 @@ function MessagesInbox({ accountId }: { accountId: string }) {
         return () => clearTimeout(timer);
     });
     useEffect(() => {
-        const poll = () => {
-            if (!document.hidden) {
-                syncLocation();
-                void refresh();
-            }
-        };
-        const start = window.setTimeout(poll, 0);
-        const timer = window.setInterval(poll, 10000);
-        window.addEventListener("focus", poll);
+        const unsubscribe = watchConnect(accountId, {
+            inbox(result) {
+                setInbox(result);
+                setError("");
+            },
+            failed(_, cause) {
+                setInbox(null);
+                setError(messageFor(cause));
+            },
+        });
         window.addEventListener("popstate", syncLocation);
-        document.addEventListener("visibilitychange", poll);
         return () => {
-            read.current?.abort();
-            clearTimeout(start);
-            clearInterval(timer);
-            window.removeEventListener("focus", poll);
+            unsubscribe();
             window.removeEventListener("popstate", syncLocation);
-            document.removeEventListener("visibilitychange", poll);
         };
-    }, [refresh, syncLocation]);
+    }, [accountId, syncLocation]);
     useEffect(() => {
         if (
             view === "requests" &&
@@ -347,8 +321,10 @@ function MessagesInbox({ accountId }: { accountId: string }) {
         if (!result || !isAlive()) return;
         if (!result.ok) {
             setNotice(result.message);
-            if (result.denied) setInbox(null);
-            void refresh();
+            if (result.denied) {
+                setInbox(null);
+                connectChanged(accountId);
+            } else refresh();
             return;
         }
         if (
@@ -378,7 +354,6 @@ function MessagesInbox({ accountId }: { accountId: string }) {
                         ? "Introduction declined."
                         : "The introduction was updated, but its conversation is unavailable. Refresh your inbox to check its status.",
             );
-        void refresh();
     }
     function blocked(userId: string) {
         setSelected(null);
@@ -402,7 +377,6 @@ function MessagesInbox({ accountId }: { accountId: string }) {
         setNotice(
             "Member blocked. You won’t see each other in discovery or messages.",
         );
-        void refresh();
     }
 
     const pending =
@@ -802,7 +776,6 @@ function MessagesInbox({ accountId }: { accountId: string }) {
                                 threadId={selected}
                                 mutate={mutate}
                                 busy={busy}
-                                refreshInbox={refresh}
                                 onBack={() => chooseThread(null)}
                                 onBlocked={blocked}
                             />
@@ -853,7 +826,6 @@ type ThreadProps = {
     threadId: string;
     mutate: Mutate;
     busy: boolean;
-    refreshInbox: () => Promise<void>;
     onBack: () => void;
     onBlocked: (userId: string) => void;
 };
@@ -863,7 +835,6 @@ function ThreadView({
     threadId,
     mutate,
     busy,
-    refreshInbox,
     onBack,
     onBlocked,
 }: ThreadProps) {
@@ -964,7 +935,6 @@ function ThreadView({
                             },
                         },
                 );
-                void refreshInbox();
             }
         } catch (cause) {
             if (alive.current && !task.signal.aborted) {
@@ -973,7 +943,7 @@ function ThreadView({
                 setModal(null);
             }
         }
-    }, [accountId, threadId, write, refreshInbox]);
+    }, [accountId, threadId, write]);
 
     const loadAttachments = useCallback(async () => {
         directory.current?.abort();
@@ -1097,7 +1067,6 @@ function ThreadView({
             ),
         );
         void load();
-        void refreshInbox();
     }
     function send(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -1160,7 +1129,6 @@ function ThreadView({
                 ? "Conversation muted. You can still open and reply here."
                 : "Conversation unmuted.",
         );
-        void refreshInbox();
     }
     async function confirmBlock() {
         if (!data || busy || !isUuid(data.thread.peer_id)) return;

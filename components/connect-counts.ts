@@ -1,8 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { ConnectError, connectRequest } from "@/lib/connect-client"
-import type { ConnectAlerts, ConnectInbox } from "@/lib/connect"
+import { watchConnect } from "@/lib/connect-poll"
 
 const emptyCounts = { messages: 0, alerts: 0 }
 
@@ -14,47 +13,23 @@ export function useConnectCounts(accountId?: string) {
   useEffect(() => {
     if (!accountId) return
     let active = true
-    let pending: AbortController | null = null
-    async function load() {
-      if (!active || pending || document.hidden) return
-      const task = new AbortController()
-      pending = task
-      const current = () => active && pending === task && !task.signal.aborted
-      async function refresh(action: "inbox" | "alerts", count: "messages" | "alerts") {
-        try {
-          const data = await connectRequest<ConnectInbox | ConnectAlerts>(accountId!, action, {}, task.signal)
-          if (!current() || !Number.isSafeInteger(data?.unread) || data.unread < 0) return
-          setCounts(previous => {
-            if (!active || task.signal.aborted) return previous
-            return { ...(previous.accountId === accountId ? previous : emptyCounts), accountId: accountId!, [count]: data.unread }
-          })
-        } catch (error) {
-          if (current() && error instanceof ConnectError && [401, 403, 404].includes(error.status)) {
-            // Invalidate the whole refresh before a late sibling can restore protected counts.
-            task.abort()
-            pending = null
-            setCounts({ accountId: accountId!, ...emptyCounts })
-          }
-        }
-      }
-      try {
-        await Promise.allSettled([refresh("inbox", "messages"), refresh("alerts", "alerts")])
-      } finally { if (pending === task) pending = null }
+    function update(key: "messages" | "alerts", unread: number, signal: AbortSignal) {
+      if (!Number.isSafeInteger(unread) || unread < 0) return
+      setCounts(previous => {
+        if (!active || signal.aborted || previous[key] === unread) return previous
+        return { ...previous, [key]: unread }
+      })
     }
-    const start = window.setTimeout(() => void load(), 0)
-    const timer = window.setInterval(() => void load(), 10000)
-    const changed = () => { pending?.abort(); pending = null; void load() }
-    window.addEventListener("focus", changed)
-    window.addEventListener("connect-changed", changed)
-    document.addEventListener("visibilitychange", changed)
+    const unsubscribe = watchConnect(accountId, {
+      inbox: (data, signal) => update("messages", data?.unread, signal),
+      alerts: (data, signal) => update("alerts", data?.unread, signal),
+      failed: (_, __, denied) => {
+        if (denied) setCounts({ accountId, ...emptyCounts })
+      },
+    })
     return () => {
       active = false
-      pending?.abort()
-      clearTimeout(start)
-      clearInterval(timer)
-      window.removeEventListener("focus", changed)
-      window.removeEventListener("connect-changed", changed)
-      document.removeEventListener("visibilitychange", changed)
+      unsubscribe()
     }
   }, [accountId])
   return accountId && counts.accountId === accountId ? counts : emptyCounts

@@ -5,7 +5,7 @@ import Link from "next/link"
 import * as Menu from "@radix-ui/react-dropdown-menu"
 import { Dna, Ellipsis, Heart, ListPlus, Pause, Play, UserRound } from "lucide-react"
 import { artists, byline, clock, type Track } from "@/lib/music"
-import { useHub } from "./hub-context"
+import { useCurrentTrack, useHubActions, useLikes, usePlaying } from "./hub-context"
 
 export function Avatar({ id }: { id: number }) {
   return <Image unoptimized src={"/art/artist-" + id + ".webp"} alt="" width={300} height={300} className="avatar" />
@@ -21,7 +21,8 @@ export function PlayIcon({ active, size = 17 }: { active: boolean; size?: number
 }
 
 export function Like({ track }: { track: Track }) {
-  const { likes, like } = useHub()
+  const { like } = useHubActions()
+  const likes = useLikes()
   const liked = likes.includes(track.id)
   return <button aria-pressed={liked} className="control" aria-label={"Like " + track.title} onClick={() => like(track)}>
     <Heart size={20} fill={liked ? "currentColor" : "none"} />
@@ -29,7 +30,8 @@ export function Like({ track }: { track: Track }) {
 }
 
 function TrackMenu({ track }: { track: Track }) {
-  const { open, likes, like } = useHub()
+  const { open, like } = useHubActions()
+  const likes = useLikes()
   return (
     <Menu.Root>
       <Menu.Trigger aria-label={"More options for " + track.title} className="dots"><Ellipsis size={19} /></Menu.Trigger>
@@ -48,7 +50,9 @@ function TrackMenu({ track }: { track: Track }) {
 }
 
 export function TrackGrid({ items, preview = false }: { items: Track[]; preview?: boolean }) {
-  const { current, playing, play } = useHub()
+  const { play } = useHubActions()
+  const current = useCurrentTrack()
+  const playing = usePlaying()
   return (
     <div className={"tiles" + (preview ? " preview" : "")}>
       {items.map(track => {
@@ -72,7 +76,9 @@ export function TrackGrid({ items, preview = false }: { items: Track[]; preview?
 }
 
 export function SongList({ items }: { items: Track[] }) {
-  const { current, playing, play } = useHub()
+  const { play } = useHubActions()
+  const current = useCurrentTrack()
+  const playing = usePlaying()
   return items.map(track => (
     <div className="song" key={track.id}>
       <button onClick={() => play(track, items)}>

@@ -6,7 +6,7 @@ import { ArrowLeft, Laptop, Plug, ShieldCheck } from "lucide-react";
 import { formatPairingCode, normalizePairingCode, type PairingInspection, type PluginDevice } from "@/lib/studio";
 import { studioRequest } from "@/lib/studio-client";
 import { useAccount } from "./account";
-import { useHub } from "./hub-context";
+import { useHubActions } from "./hub-context";
 import { Button } from "./ui/button";
 import "./review.css";
 
@@ -14,7 +14,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : "T
 
 export function PluginConnect({ initialCode }: { initialCode: string }) {
     const { account, configured } = useAccount();
-    const { open } = useHub();
+    const { open } = useHubActions();
     if (!account)
         return (
             <section className="review-root review-panel">

@@ -41,8 +41,9 @@ import {
     type ConnectResult,
 } from "@/lib/connect";
 import { ConnectError, connectRequest } from "@/lib/connect-client";
+import { connectChanged } from "@/lib/connect-poll";
 import { useAccount } from "./account";
-import { useHub } from "./hub-context";
+import { useHubActions } from "./hub-context";
 import { Button } from "./ui/button";
 import { Modal } from "./ui/dialog";
 import "./connect.css";
@@ -114,7 +115,7 @@ export function ConnectPage() {
 }
 
 function Directory({ accountId }: { accountId?: string }) {
-    const { open } = useHub();
+    const { open } = useHubActions();
     const [data, setData] = useState<ConnectDirectory | null>(
         accountId ? null : demoDirectory,
     );
@@ -195,7 +196,7 @@ function Directory({ accountId }: { accountId?: string }) {
             );
             if (!alive.current || task.signal.aborted)
                 throw new DOMException("Aborted", "AbortError");
-            window.dispatchEvent(new Event("connect-changed"));
+            connectChanged(accountId);
             return result;
         } catch (cause) {
             if (

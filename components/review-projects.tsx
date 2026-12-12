@@ -13,7 +13,7 @@ import { FolderLock, Plus } from "lucide-react";
 import type { ReviewProjectSummary } from "@/lib/review";
 import { ReviewError, reviewRequest } from "../lib/review-client";
 import { useAccount } from "./account";
-import { useHub } from "./hub-context";
+import { useHubActions } from "./hub-context";
 import { Button } from "./ui/button";
 import "./review.css";
 
@@ -34,7 +34,7 @@ function WorkspaceHeading() {
 
 export function ReviewProjects() {
     const { account, configured } = useAccount();
-    const { open } = useHub();
+    const { open } = useHubActions();
     if (!account)
         return (
             <section

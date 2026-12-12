@@ -3,6 +3,8 @@
 import {
     useCallback,
     useEffect,
+    useLayoutEffect,
+    useMemo,
     useRef,
     useState,
     type ReactNode,
@@ -19,7 +21,8 @@ import {
     type TrackId,
 } from "@/lib/music";
 import { AccountError, getUploads } from "@/lib/hub-client";
-import { ReviewError, reviewRequest } from "@/lib/review-client";
+import { ReviewError } from "@/lib/review-client";
+import { watchWorkspace } from "@/lib/workspace-poll";
 import {
     switchReviewAudio,
     type ReviewPlaybackOptions,
@@ -31,11 +34,32 @@ import {
     type DiscoveryHook,
 } from "@/lib/discovery-playback";
 import { useAccount } from "./account";
-import { HubContext, type Panel } from "./hub-context";
+import {
+    ActionsContext,
+    CurrentTrackProvider,
+    PlayingProvider,
+    DiscoveryHookProvider,
+    QueueProvider,
+    RecentProvider,
+    LibraryProvider,
+    PlaylistsProvider,
+    LikesProvider,
+    type Panel,
+} from "./hub-context";
 import { DnaSession } from "./dna/session";
 import { Navigation } from "./navigation";
 import { Player } from "./player";
 import { Panels } from "./panels";
+
+// Event handlers read the latest committed queue and preferences without
+// changing the identity of commands exposed to action-only consumers.
+function useStableAction<Args extends unknown[]>(handler: (...args: Args) => void) {
+    const latest = useRef(handler);
+    useLayoutEffect(() => {
+        latest.current = handler;
+    }, [handler]);
+    return useCallback((...args: Args) => latest.current(...args), []);
+}
 
 export function MusicHub({ children }: { children: ReactNode }) {
     const { account } = useAccount();
@@ -321,46 +345,19 @@ export function MusicHub({ children }: { children: ReactNode }) {
     useEffect(() => {
         const projectId = current.reviewProjectId;
         if (!projectId || !accountId) return;
-        let active = true;
-        let pending: AbortController | null = null;
-        async function check() {
-            if (pending) return;
-            const task = new AbortController();
-            pending = task;
-            try {
-                await reviewRequest(
-                    accountId!,
-                    "workspace",
-                    { projectId },
-                    task.signal,
+        const subscription = watchWorkspace(accountId, projectId, {
+            playback: true,
+            failed(cause) {
+                stopReview(projectId);
+                setError(
+                    cause instanceof ReviewError &&
+                        [401, 403, 404].includes(cause.status)
+                        ? "Project access ended. Its mixes were removed from the player."
+                        : "Couldn’t recheck project access. Playback stopped. Refresh before trying again.",
                 );
-            } catch (cause) {
-                if (active && !task.signal.aborted) {
-                    stopReview(projectId!);
-                    setError(
-                        cause instanceof ReviewError &&
-                            [401, 403, 404].includes(cause.status)
-                            ? "Project access ended. Its mixes were removed from the player."
-                            : "Couldn’t recheck project access. Playback stopped; refresh before trying again.",
-                    );
-                }
-            } finally {
-                if (pending === task) pending = null;
-            }
-        }
-        const initial = window.setTimeout(() => void check(), 0);
-        const timer = window.setInterval(() => void check(), 10000);
-        const focus = () => {
-            void check();
-        };
-        window.addEventListener("focus", focus);
-        return () => {
-            active = false;
-            pending?.abort();
-            clearTimeout(initial);
-            clearInterval(timer);
-            window.removeEventListener("focus", focus);
-        };
+            },
+        });
+        return subscription.unsubscribe;
     }, [accountId, current.reviewProjectId, stopReview]);
 
     function save(nextLikes: TrackId[], lists: Playlist[]) {
@@ -378,9 +375,9 @@ export function MusicHub({ children }: { children: ReactNode }) {
         }
     }
 
-    function like(track: Track) {
+    const like = useStableAction((track: Track) => {
         save(toggleTrack(likes, track.id), playlists);
-    }
+    });
 
     function start(track: Track, restart = false) {
         const el = audio.current!;
@@ -402,7 +399,7 @@ export function MusicHub({ children }: { children: ReactNode }) {
         });
     }
 
-    function play(track: Track, list?: Track[]) {
+    const play = useStableAction((track: Track, list?: Track[]) => {
         cancelSource();
         autoAdvance.current = true;
         if (list && list !== queue) {
@@ -412,12 +409,12 @@ export function MusicHub({ children }: { children: ReactNode }) {
         if (track === currentTrack.current && !audio.current!.paused)
             return audio.current!.pause();
         start(track);
-    }
+    });
 
-    function togglePlayback() {
+    const togglePlayback = useCallback(() => {
         if (review.current) review.current.toggle();
         else if (!discovery.current?.toggle()) play(currentTrack.current);
-    }
+    }, [play]);
 
     function skip(step: 1 | -1, ended = false) {
         cancelSource();
@@ -426,7 +423,7 @@ export function MusicHub({ children }: { children: ReactNode }) {
         else setPlaying(false);
     }
 
-    function upload(track: Track) {
+    const upload = useStableAction((track: Track) => {
         if (track.src.startsWith("blob:")) previews.current.add(track.src);
         setLibrary((old) => [
             track,
@@ -434,141 +431,171 @@ export function MusicHub({ children }: { children: ReactNode }) {
         ]);
         open(null);
         play(track, [track]);
-    }
+    });
+    const saveLists = useStableAction((lists: Playlist[]) => save(likes, lists));
 
-    return (
-        <HubContext.Provider
-            value={{
-                current,
-                playing,
-                play,
-                togglePlayback,
-                playHook,
-                stopHook,
-                playFullSong,
-                hook,
-                audio,
-                reviewPlay,
-                stopReview,
-                queue,
-                recent,
-                library,
-                playlists,
-                likes,
-                like,
-                open,
-            }}
-        >
+    const actions = useMemo(() => ({
+        audio, open, like, play, togglePlayback, playHook, stopHook,
+        playFullSong, reviewPlay, stopReview,
+    }), [like, play, togglePlayback, playHook, stopHook, playFullSong, reviewPlay, stopReview]);
+
+    // Keep the shell stable too. Context separation alone cannot prevent
+    // directly rendered children from updating with their parent.
+    const shell = useMemo(() => (
+        <>
             <Navigation />
             <main>
                 <DnaSession>{children}</DnaSession>
             </main>
-            <audio
-                ref={audio}
-                preload="metadata"
-                src={tracks[0].src}
-                onPlaying={() => {
-                    if (audio.current?.paused) return;
-                    setPlaying(true);
-                    const track = currentTrack.current;
-                    setRecent((old) =>
-                        old[0]?.id === track.id
-                            ? old
-                            : [track, ...old.filter((t) => t.id !== track.id)],
-                    );
-                }}
-                onPause={() => {
-                    if (audio.current?.paused) setPlaying(false);
-                }}
-                onError={() => {
-                    if (!audio.current?.error) return;
-                    if (discovery.current?.active) {
+        </>
+    ), [children]);
+
+    return (
+        <ActionsContext.Provider value={actions}>
+            <HubState current={current} playing={playing} hook={hook} queue={queue}
+                recent={recent} library={library} playlists={playlists} likes={likes}>
+                {shell}
+                <audio
+                    ref={audio}
+                    preload="metadata"
+                    src={tracks[0].src}
+                    onPlaying={() => {
+                        if (audio.current?.paused) return;
+                        setPlaying(true);
+                        const track = currentTrack.current;
+                        setRecent((old) =>
+                            old[0]?.id === track.id
+                                ? old
+                                : [track, ...old.filter((t) => t.id !== track.id)],
+                        );
+                    }}
+                    onPause={() => {
+                        if (audio.current?.paused) setPlaying(false);
+                    }}
+                    onError={() => {
+                        if (!audio.current?.error) return;
+                        if (discovery.current?.active) {
+                            setPlaying(false);
+                            return;
+                        }
+                        cancelSource();
+                        const projectId = currentTrack.current.reviewProjectId;
+                        if (projectId) stopReview(projectId);
                         setPlaying(false);
-                        return;
-                    }
-                    cancelSource();
-                    const projectId = currentTrack.current.reviewProjectId;
-                    if (projectId) stopReview(projectId);
-                    setPlaying(false);
-                    setError(
-                        projectId
-                            ? "This mix is unavailable. Refresh the project to check access."
-                            : "Audio is unavailable. Try another track or format.",
-                    );
-                }}
-                onEnded={() => {
-                    // A stopped hook or a queued ended event from an old source cannot advance.
-                    if (
-                        autoAdvance.current &&
-                        !discovery.current?.hook &&
-                        audio.current?.ended
-                    )
-                        skip(1, true);
-                }}
-            />
-            <Player
-                audio={audio}
-                setOutput={setOutput}
-                togglePlayback={togglePlayback}
-                seek={(time) => {
-                    if (!Number.isFinite(time)) return;
-                    if (review.current) review.current.seek(time);
-                    else if (!discovery.current?.seek(time))
-                        audio.current!.currentTime = time;
-                }}
-                skip={skip}
-                expanded={panel?.kind === "expanded"}
-                shuffle={shuffle}
-                toggleShuffle={() => {
-                    setQueue(shuffle ? order : shuffled(order, current));
-                    setShuffle(!shuffle);
-                }}
-                repeat={repeat}
-                toggleRepeat={() =>
-                    setRepeat(
-                        repeat === "off"
-                            ? "all"
-                            : repeat === "all"
-                              ? "one"
-                              : "off",
-                    )
-                }
-            />
-            {panel && panel.kind !== "expanded" && (
-                <Panels
-                    key={panel.kind}
-                    panel={panel}
-                    upload={upload}
-                    saveLists={(lists) => save(likes, lists)}
+                        setError(
+                            projectId
+                                ? "This mix is unavailable. Refresh the project to check access."
+                                : "Audio is unavailable. Try another track or format.",
+                        );
+                    }}
+                    onEnded={() => {
+                        // A stopped hook or a queued ended event from an old source cannot advance.
+                        if (
+                            autoAdvance.current &&
+                            !discovery.current?.hook &&
+                            audio.current?.ended
+                        )
+                            skip(1, true);
+                    }}
                 />
-            )}
-            {error && (
-                <button
-                    className="toast"
-                    role="alert"
-                    onClick={() => setError("")}
-                >
-                    {error} ×
-                </button>
-            )}
-            {libraryError && !error && (
-                <div
-                    className="toast flex items-center gap-3"
-                    role="alert"
-                    aria-busy={libraryLoading}
-                >
-                    <span>{libraryError}</span>
+                <Player
+                    audio={audio}
+                    setOutput={setOutput}
+                    togglePlayback={togglePlayback}
+                    seek={(time) => {
+                        if (!Number.isFinite(time)) return;
+                        if (review.current) review.current.seek(time);
+                        else if (!discovery.current?.seek(time))
+                            audio.current!.currentTime = time;
+                    }}
+                    skip={skip}
+                    expanded={panel?.kind === "expanded"}
+                    shuffle={shuffle}
+                    toggleShuffle={() => {
+                        setQueue(shuffle ? order : shuffled(order, current));
+                        setShuffle(!shuffle);
+                    }}
+                    repeat={repeat}
+                    toggleRepeat={() =>
+                        setRepeat(
+                            repeat === "off"
+                                ? "all"
+                                : repeat === "all"
+                                  ? "one"
+                                  : "off",
+                        )
+                    }
+                />
+                {panel && panel.kind !== "expanded" && (
+                    <Panels
+                        key={panel.kind}
+                        panel={panel}
+                        upload={upload}
+                        saveLists={saveLists}
+                    />
+                )}
+                {error && (
                     <button
-                        className="shrink-0 font-semibold text-primary-light disabled:opacity-50"
-                        disabled={libraryLoading}
-                        onClick={() => {
-                            void reloadLibrary();
-                        }}
+                        className="toast"
+                        role="alert"
+                        onClick={() => setError("")}
                     >
-                        {libraryLoading ? "Retrying…" : "Retry private tracks"}
+                        {error} ×
                     </button>
-                </div>
-            )}
-        </HubContext.Provider>
+                )}
+                {libraryError && !error && (
+                    <div
+                        className="toast flex items-center gap-3"
+                        role="alert"
+                        aria-busy={libraryLoading}
+                    >
+                        <span>{libraryError}</span>
+                        <button
+                            className="shrink-0 font-semibold text-primary-light disabled:opacity-50"
+                            disabled={libraryLoading}
+                            onClick={() => {
+                                void reloadLibrary();
+                            }}
+                        >
+                            {libraryLoading ? "Retrying…" : "Retry private tracks"}
+                        </button>
+                    </div>
+                )}
+            </HubState>
+        </ActionsContext.Provider>
+    );
+}
+
+function HubState({
+    current, playing, hook, queue, recent, library, playlists, likes, children,
+}: {
+    current: Track;
+    playing: boolean;
+    hook: DiscoveryHook | null;
+    queue: Track[];
+    recent: Track[];
+    library: Track[];
+    playlists: Playlist[];
+    likes: TrackId[];
+    children: ReactNode;
+}) {
+    return (
+        <CurrentTrackProvider value={current}>
+            <PlayingProvider value={playing}>
+                <DiscoveryHookProvider value={hook}>
+                    <QueueProvider value={queue}>
+                        <RecentProvider value={recent}>
+                            <LibraryProvider value={library}>
+                                <PlaylistsProvider value={playlists}>
+                                    <LikesProvider value={likes}>
+                                        {children}
+                                    </LikesProvider>
+                                </PlaylistsProvider>
+                            </LibraryProvider>
+                        </RecentProvider>
+                    </QueueProvider>
+                </DiscoveryHookProvider>
+            </PlayingProvider>
+        </CurrentTrackProvider>
     );
 }

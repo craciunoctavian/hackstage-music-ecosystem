@@ -28,7 +28,7 @@ import {
 import { homeRole } from "@/lib/roles";
 import { useAccount } from "./account";
 import { useConnectCounts } from "./connect-counts";
-import { useHub } from "./hub-context";
+import { useHubActions, useLibrary, usePlaylists } from "./hub-context";
 import { Cover } from "./tracks";
 import { Button } from "./ui/button";
 import { Modal } from "./ui/dialog";
@@ -62,7 +62,9 @@ function Brand() {
 }
 
 export function Navigation() {
-    const { open, playlists, library } = useHub();
+    const { open } = useHubActions();
+    const playlists = usePlaylists();
+    const library = useLibrary();
     const { account, signOut } = useAccount();
     const name =
         account?.profile?.display_name ||

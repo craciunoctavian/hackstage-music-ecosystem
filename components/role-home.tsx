@@ -6,7 +6,7 @@ import { ArrowUpRight, LockKeyhole } from "lucide-react";
 import type { Role } from "@/lib/cloud";
 import { homeRole, roleConfig, type RoleAction } from "@/lib/roles";
 import { useAccount } from "./account";
-import { useHub } from "./hub-context";
+import { useHubActions } from "./hub-context";
 import { Button } from "./ui/button";
 
 function HomeAction({
@@ -16,7 +16,7 @@ function HomeAction({
     action: RoleAction;
     primary?: boolean;
 }) {
-    const { open } = useHub();
+    const { open } = useHubActions();
     const variant = primary ? "default" : "outline";
     if (action.kind === "link")
         return (
@@ -40,7 +40,7 @@ function HomeAction({
 
 export function RoleHome() {
     const { account, chooseRole: saveHomeRole } = useAccount();
-    const { open } = useHub();
+    const { open } = useHubActions();
     const id = useId();
     const pending = useRef(false);
     const [busy, setBusy] = useState(false);

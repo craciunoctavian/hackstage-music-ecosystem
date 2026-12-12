@@ -1,12 +1,12 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { memo, useEffect, useRef, useState } from "react"
 import { Check, ChevronRight, LockKeyhole, Plus, Upload } from "lucide-react"
 import { artists, projects, searchMusic, toggleTrack, type Playlist, type Track } from "@/lib/music"
 import { addAudio } from "@/lib/hub-client"
 import { AccountPanel, useAccount } from "./account"
 import { AlertsPanel } from "./connect-alerts"
-import { useHub, type Panel } from "./hub-context"
+import { useCurrentTrack, useHubActions, useLibrary, usePlaylists, useQueue, type Panel } from "./hub-context"
 import { Avatar, Cover, SongList } from "./tracks"
 import { Button } from "./ui/button"
 import { Modal } from "./ui/dialog"
@@ -17,8 +17,24 @@ type Props = {
   saveLists: (lists: Playlist[]) => void
 }
 
-export function Panels({ panel, upload, saveLists }: Props) {
-  const { open, queue, playlists, library, current } = useHub()
+function QueueSongs() {
+  const queue = useQueue()
+  return <SongList items={queue} />
+}
+
+function ManageCurrentTrack({ settings = false }: { settings?: boolean }) {
+  const current = useCurrentTrack()
+  const { open } = useHubActions()
+  const manage = () => open({ kind: "add", track: current })
+  return settings
+    ? <button className="option" onClick={manage}>Manage playlists for {current.title}<ChevronRight size={17} /></button>
+    : <Button className="mt-4" variant="outline" onClick={manage}>Manage current track</Button>
+}
+
+export const Panels = memo(function Panels({ panel, upload, saveLists }: Props) {
+  const { open } = useHubActions()
+  const playlists = usePlaylists()
+  const library = useLibrary()
   const { account, configured } = useAccount()
   const [query, setQuery] = useState("")
   const [busy, setBusy] = useState(false)
@@ -82,12 +98,12 @@ export function Panels({ panel, upload, saveLists }: Props) {
     <p className="muted my-3">Likes and playlists are stored in this browser. Local previews clear on reload.</p>
     <button className="option" onClick={() => open({ kind: "account" })}><LockKeyhole size={17} />{account ? "Edit my profile" : configured ? "Sign in" : "Demo account"}</button>
     <button className="option" onClick={() => open({ kind: "new" })}><Plus size={18} />Create a playlist</button>
-    <button className="option" onClick={() => open({ kind: "add", track: current })}>Manage playlists for {current.title}<ChevronRight size={17} /></button>
+    <ManageCurrentTrack settings />
   </Modal>
 
   if (panel.kind === "notifications") return <AlertsPanel close={close} />
 
-  if (panel.kind === "queue") return <Modal title="Play queue" close={close}><SongList items={queue} /></Modal>
+  if (panel.kind === "queue") return <Modal title="Play queue" close={close}><QueueSongs /></Modal>
 
   if (panel.kind === "artist") {
     const artist = artists[panel.id]
@@ -137,7 +153,7 @@ export function Panels({ panel, upload, saveLists }: Props) {
     const songs = list.ids.flatMap(id => library.filter(track => track.id === id))
     return <Modal title={list.name} close={close}>
       {songs.length ? <SongList items={songs} /> : <p className="muted">Use a track’s options menu to add music here.</p>}
-      <Button className="mt-4" variant="outline" onClick={() => open({ kind: "add", track: current })}>Manage current track</Button>
+      <ManageCurrentTrack />
     </Modal>
   }
 
@@ -172,4 +188,4 @@ export function Panels({ panel, upload, saveLists }: Props) {
     </button>)}
     {!songs.length && !people.length && !work.length && <p className="muted">No matches found. Try a different name.</p>}
   </Modal>
-}
+})

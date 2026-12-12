@@ -53,7 +53,7 @@ import {
 } from "@/lib/discovery";
 import { observeDiscoveryHook } from "@/lib/discovery-telemetry";
 import { useAccount } from "./account";
-import { useHub } from "./hub-context";
+import { useDiscoveryHook, useHubActions, useLikes, usePlaying } from "./hub-context";
 import { useDiscoveryState } from "./discovery-state";
 import { DiscoveryChallenges } from "./discovery-challenges";
 import { DiscoveryInsights } from "./discovery-insights";
@@ -96,18 +96,10 @@ export function FanDiscovery() {
 
 function DiscoverySession({ accountId }: { accountId?: string }) {
     const { state, change, storageError } = useDiscoveryState(accountId);
-    const {
-        playing,
-        audio,
-        hook,
-        playHook,
-        stopHook,
-        playFullSong,
-        togglePlayback,
-        likes,
-        like,
-        open,
-    } = useHub();
+    const { audio, playHook, stopHook, playFullSong, togglePlayback, like, open } = useHubActions();
+    const playing = usePlaying();
+    const hook = useDiscoveryHook();
+    const likes = useLikes();
     const [tab, setTab] = useState<Tab>("discover");
     const [mode, setMode] = useState<Mode>("for-you");
     const [draftQuery, setDraftQuery] = useState("");

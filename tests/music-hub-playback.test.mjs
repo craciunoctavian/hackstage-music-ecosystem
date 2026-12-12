@@ -5,9 +5,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
 
 const root = new URL("../", import.meta.url);
 const hubURL = new URL("components/music-hub.tsx", root).href;
+const renderURL = hubURL + "?render";
 const hookKey = Symbol.for("hackstage.music-hub.playback.hooks");
 const dataModule = (source) => ({
     url: "data:text/javascript," + encodeURIComponent(source),
@@ -18,6 +22,8 @@ const hookModule = dataModule(`
   export const useRef = value => hooks().useRef(value);
   export const useState = value => hooks().useState(value);
   export const useCallback = fn => fn;
+  export const useLayoutEffect = fn => fn();
+  export const useMemo = fn => fn();
   export const useEffect = () => {};
 `);
 const stubs = new Map(
@@ -38,8 +44,8 @@ const stubs = new Map(
 // Only MusicHub's hooks and unrelated UI are replaced; playback helpers and JSX are real.
 const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
-        if (context.parentURL === hubURL) {
-            if (specifier === "react") return hookModule;
+        if (context.parentURL === hubURL || context.parentURL === renderURL) {
+            if (specifier === "react" && context.parentURL === hubURL) return hookModule;
             if (stubs.has(specifier)) return stubs.get(specifier);
         }
         if (specifier.startsWith("@/")) {
@@ -69,7 +75,7 @@ const hooks = registerHooks({
         }
     },
     load(url, context, nextLoad) {
-        if (url.startsWith(root.href) && /\.tsx?$/.test(url))
+        if (url === renderURL || (url.startsWith(root.href) && /\.tsx?$/.test(url)))
             return {
                 format: "module",
                 shortCircuit: true,
@@ -84,10 +90,12 @@ const hooks = registerHooks({
         return nextLoad(url, context);
     },
 });
-let MusicHub, HubContext, Player, tracks;
+let MusicHub, RenderHub, subscriptions, ActionsContext, Player, tracks;
 try {
     ({ MusicHub } = await import("../components/music-hub.tsx"));
-    ({ HubContext } = await import("../components/hub-context.ts"));
+    ({ MusicHub: RenderHub } = await import(renderURL));
+    subscriptions = await import("../components/hub-context.ts");
+    ({ ActionsContext } = subscriptions);
     ({ tracks } = await import("../lib/music.ts"));
     ({ Player } = await import(stubs.get("./player").url));
 } finally {
@@ -217,10 +225,10 @@ function setup(t) {
         assert.equal(cursor, slots.length);
         assert.equal(
             tree.type,
-            HubContext.Provider,
-            "inspect the actual HubContext value",
+            ActionsContext.Provider,
+            "inspect the actual ActionsContext value",
         );
-        hub = tree.props.value;
+        hub = { ...tree.props.value, ...tree.props.children.props };
         const nodes = [...elements(tree)];
         const audioElements = nodes.filter((node) => node.type === "audio");
         const players = nodes.filter((node) => node.type === Player);
@@ -778,4 +786,78 @@ test("the actual audio error handler revokes an unavailable review and leaves a 
         [alert.props.children].flat().join(""),
         /unavailable|access|retry|refresh/i,
     );
+});
+
+// Exercise the real React reconciler as well as the command harness above.
+// A minimal host supplies just the DOM operations used by this stubbed shell.
+test("20 playback toggles update playback consumers without rendering unrelated subscriptions", async t => {
+    class Host extends AudioDouble {
+        constructor(tag, document) {
+            super();
+            this.nodeType = 1;
+            this.nodeName = this.tagName = tag.toUpperCase();
+            this.namespaceURI = "http://www.w3.org/1999/xhtml";
+            this.ownerDocument = document;
+            this.style = {};
+        }
+        appendChild(node) { node.parentNode = this; }
+        removeChild(node) { node.parentNode = null; }
+        setAttribute(name, value) { this[name] = value; }
+        removeAttribute(name) { delete this[name]; }
+    }
+    const window = Object.assign(new EventTarget(), { HTMLIFrameElement: class {}, setTimeout });
+    const document = Object.assign(new EventTarget(), {
+        nodeType: 9,
+        defaultView: window,
+        createElement: tag => new Host(tag, document),
+    });
+    window.document = document;
+    document.documentElement = new Host("html", document);
+    const globals = {
+        window, document, requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+        localStorage: { setItem() {} },
+    };
+    for (const [name, value] of Object.entries(globals)) {
+        const original = Object.getOwnPropertyDescriptor(globalThis, name);
+        Object.defineProperty(globalThis, name, { value, configurable: true });
+        t.after(() => {
+            if (original) Object.defineProperty(globalThis, name, original);
+            else delete globalThis[name];
+        });
+    }
+    const renders = {};
+    const values = {};
+    function Reader({ name }) {
+        values[name] = subscriptions[name]();
+        renders[name] = (renders[name] ?? 0) + 1;
+        return null;
+    }
+    const probes = ["useHubActions", "usePlaying", "useLibrary", "usePlaylists",
+        "useLikes", "useCurrentTrack", "useRecent", "useQueue"];
+    const root = createRoot(new Host("div", document));
+    try {
+        flushSync(() => root.render(createElement(RenderHub, {},
+            ...probes.map(name => createElement(Reader, { name, key: name })),
+        )));
+        const actions = values.useHubActions;
+        for (let i = 0; i < 20; i++) {
+            flushSync(() => actions.togglePlayback());
+            assert.equal(values.usePlaying, i % 2 === 0);
+        }
+        assert.equal(renders.usePlaying, 21);
+        assert.equal(renders.useRecent, 2); // First play moves the current song to the front.
+        for (const key of probes.filter(k => !["usePlaying", "useRecent"].includes(k)))
+            assert.equal(renders[key], 1, key);
+        flushSync(() => actions.play(tracks[2], [tracks[2]]));
+        assert.equal(values.useCurrentTrack, tracks[2]);
+        assert.deepEqual(values.useQueue, [tracks[2]]);
+        flushSync(() => actions.like(tracks[2]));
+        flushSync(() => actions.like(tracks[3]));
+        assert.deepEqual(values.useLikes, [2, 3]);
+        assert.equal(renders.useHubActions, 1);
+        assert.equal(values.useHubActions, actions);
+    } finally {
+        flushSync(() => root.unmount());
+        await new Promise(resolve => setImmediate(resolve));
+    }
 });

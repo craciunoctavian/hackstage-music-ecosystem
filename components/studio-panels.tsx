@@ -6,7 +6,7 @@ import { AudioLines, Check, Copy, Laptop, Play, SlidersHorizontal, Sparkles, X }
 import type { ReviewRole, ReviewVersion, ReviewWorkspace } from "@/lib/review";
 import { parsePreset, presetSummary, type Recommendation, type RecommendationStatus, type ReviewAsset, type StudioPreset } from "@/lib/studio";
 import { stemTrack, studioRequest } from "@/lib/studio-client";
-import { useHub } from "./hub-context";
+import { useHubActions } from "./hub-context";
 import { Button } from "./ui/button";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : "That didn’t work. Try again.");
@@ -42,7 +42,7 @@ export function VersionAssets({
     accountId: string;
     onUsePreset: (preset: StudioPreset, name: string) => void;
 }) {
-    const { reviewPlay } = useHub();
+    const { reviewPlay } = useHubActions();
     const [assets, setAssets] = useState<ReviewAsset[] | null>(null);
     const [error, setError] = useState("");
     const [copied, setCopied] = useState("");

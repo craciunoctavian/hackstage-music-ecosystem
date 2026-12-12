@@ -18,7 +18,7 @@ const hooks = registerHooks({
     if (specifier === "./account" && context.parentURL?.includes("/components/connect-"))
       return dataModule('export function useAccount() { return globalThis[Symbol.for("hackstage.connect.ui.session")] }')
     if (specifier === "./hub-context" && context.parentURL?.includes("/components/connect-"))
-      return dataModule("export function useHub() { return {open() {}} }")
+      return dataModule("export function useHubActions() { return {open() {}} }")
     if (specifier === "next/link")
       return dataModule(`import React from ${JSON.stringify(import.meta.resolve("react"))}; export default function Link(props) { return React.createElement('a',props,props.children) }`)
     if (specifier === "next/navigation") return dataModule("export function useRouter() { return {push() {}} }")

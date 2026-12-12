@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState, type PointerEvent } from "react";
 import { waveformPeaks, type ReviewComment } from "@/lib/review";
-import { useHub } from "./hub-context";
+import { useCurrentTrack, useHubActions } from "./hub-context";
 import "./review.css";
 
 const MAX_FILE = 50 * 1024 * 1024;
@@ -68,7 +68,8 @@ export function ReviewWaveform({
     onJump,
     onAccessDenied,
 }: Props) {
-    const { audio, current } = useHub();
+    const { audio } = useHubActions();
+    const current = useCurrentTrack();
     const [decoded, setDecoded] = useState<{
         src: string;
         peaks: number[];

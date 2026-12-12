@@ -14,7 +14,7 @@ import {
   LoaderCircle,
 } from "lucide-react"
 import { tracks, type Track } from "@/lib/music"
-import { useHub } from "../hub-context"
+import { useCurrentTrack, useLibrary } from "../hub-context"
 import { isAudio, makeTrack, processTrack } from "@/lib/dna/browser"
 import { useDna, type Entry } from "./session"
 import { Results } from "./results"
@@ -35,7 +35,8 @@ function role(file: File): Entry["role"] {
 
 export function Studio() {
   const { entries, active, setActive, setEntries, objectUrl, discard } = useDna()
-  const { library, current } = useHub()
+  const library = useLibrary()
+  const current = useCurrentTrack()
   const params = useSearchParams()
   const localFolder = params.get("dataset") === "local"
   const requested = params.get("track")

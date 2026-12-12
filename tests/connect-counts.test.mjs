@@ -6,6 +6,7 @@ import { ConnectError } from "../lib/connect-client.ts";
 const hookURL = new URL("../components/connect-counts.ts", import.meta.url)
     .href;
 const clientURL = new URL("../lib/connect-client.ts", import.meta.url).href;
+const pollURL = new URL("../lib/connect-poll.ts", import.meta.url).href;
 const hookKey = Symbol.for("hackstage.connect.counts.hooks");
 const requestKey = Symbol.for("hackstage.connect.counts.request");
 const dataModule = (source) => ({
@@ -21,7 +22,10 @@ const hooks = registerHooks({
         export const useState = initial => hooks().useState(initial);
         export const useEffect = (effect, deps) => hooks().useEffect(effect, deps);
       `);
-            if (specifier === "@/lib/connect-client")
+            if (specifier === "@/lib/connect-poll") return nextResolve(pollURL, context);
+        }
+        if (context.parentURL === pollURL) {
+            if (specifier === "./connect-client")
                 return dataModule(`
         export { ConnectError } from ${JSON.stringify(clientURL)};
         export const connectRequest = (...args) => globalThis[Symbol.for("hackstage.connect.counts.request")](...args);
@@ -30,8 +34,9 @@ const hooks = registerHooks({
         return nextResolve(specifier, context);
     },
 });
-let renderCounts;
+let renderCounts, watchConnect, refreshConnect, connectChanged;
 try {
+    ({ watchConnect, refreshConnect, connectChanged } = await import(pollURL));
     ({ useConnectCounts: renderCounts } =
         await import("../components/connect-counts.ts"));
 } finally {
@@ -588,3 +593,86 @@ for (const started of [false, true]) {
         assert.equal(h.calls.length, started ? 2 : 0);
     });
 }
+
+test("navigation, inbox, alerts page and modal share a batch and one polling clock", async (t) => {
+    const h = setup(t);
+    const updates = [];
+    const subscribe = (key, name) => watchConnect("account-a", {
+        [key]: data => updates.push([name, data.unread]),
+        failed: () => updates.push([name, "failed"]),
+    });
+    const inbox = subscribe("inbox", "messages");
+    const page = subscribe("alerts", "page");
+    await h.tick(0);
+    const modal = subscribe("alerts", "modal");
+    refreshConnect("account-a", "inbox");
+    refreshConnect("account-a", "alerts");
+    await h.tick(0);
+    assert.equal(h.calls.length, 2);
+    h.batch().succeed(3, 5);
+    await h.settle();
+    assert.deepEqual(updates, [["messages", 3], ["page", 5], ["modal", 5]]);
+    assert.deepEqual(h.counts, { messages: 3, alerts: 5 });
+    await h.tick(10000);
+    modal();
+    assert.equal(h.calls.length, 4);
+    assert.equal(h.batch().alerts.signal.aborted, false);
+    h.batch().succeed(1, 0);
+    await h.settle();
+    assert.deepEqual(updates.slice(3), [["messages", 1], ["page", 0]]);
+    h.emit("focus");
+    h.emit("visibilitychange");
+    assert.equal(h.calls.length, 6);
+    h.unmount();
+    inbox();
+    assert.equal(h.batch().alerts.signal.aborted, false);
+    page();
+    assert.equal(h.batch().alerts.signal.aborted, true);
+    assert.equal(h.window.listenerCount + h.document.listenerCount, 0);
+});
+
+test("post-write bursts invalidate pre-write data once, scoped to the writer", async (t) => {
+    const h = setup(t);
+    await h.tick(0);
+    const old = h.batch();
+    const seen = [];
+    const leave = watchConnect("account-b", {
+        alerts: data => seen.push(data.unread),
+        failed: () => seen.push("denied"),
+    });
+    await h.tick(0);
+    const other = h.calls.at(-1);
+    assert.equal(other.accountId, "account-b");
+    connectChanged("account-a");
+    connectChanged("account-a");
+    await h.tick(0);
+    assert.equal(h.calls.length, 5);
+    assert.equal(other.signal.aborted, false);
+    assert.equal(old.inbox.signal.aborted, true);
+    old.succeed(30, 40);
+    other.resolve({ unread: 11 });
+    h.batch().succeed(0, 2);
+    await h.settle();
+    assert.deepEqual(seen, [11]);
+    assert.deepEqual(h.counts, { messages: 0, alerts: 2 });
+    leave();
+});
+
+test("a newly mounted page rechecks access, and denial clears every live consumer", async (t) => {
+    const h = setup(t);
+    await h.seed();
+    const seen = [];
+    const leave = watchConnect("account-a", {
+        alerts: () => seen.push("stale"),
+        failed: (_, cause, denied) => seen.push([cause.status, denied]),
+    });
+    assert.deepEqual(seen, []);
+    await h.tick(0);
+    assert.equal(h.calls.length, 3);
+    assert.equal(h.calls.at(-1).action, "alerts");
+    h.calls.at(-1).reject(new ConnectError(403, "Denied"));
+    await h.settle();
+    assert.deepEqual(h.counts, zero);
+    assert.deepEqual(seen, [[403, true]]);
+    leave();
+});

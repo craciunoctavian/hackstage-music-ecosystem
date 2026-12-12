@@ -18,7 +18,7 @@ export async function reviewRequest<T>(accountId: string, action: string, values
   })
   const data = await response.json().catch(() => null)
   if (!response.ok) {
-    if (response.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event("hub-session"))
+    if (response.status === 401 && !signal?.aborted && typeof window !== "undefined") window.dispatchEvent(new Event("hub-session"))
     throw new ReviewError(response.status, typeof data?.error === "string" ? data.error : "Couldn’t load this review.")
   }
   return data as T
