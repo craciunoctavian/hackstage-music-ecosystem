@@ -1,0 +1,183 @@
+import type { Account, AudioRow, Profile } from "./cloud"
+import { createHash, randomBytes } from "node:crypto"
+
+export class HubError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+type Jar = {
+  get(name: string): { value: string } | undefined
+  set(name: string, value: string, options: {
+    path: string; sameSite: "lax"; httpOnly: boolean; secure: boolean; maxAge: number
+  }): void
+}
+type Tokens = { access_token: string; refresh_token: string; expires_in: number }
+type User = { id: string; email: string }
+
+const access = "hs-access"
+const refresh = "hs-refresh"
+const verifier = "hs-pkce"
+const sessionTime = 60 * 60 * 24 * 30
+
+export function configuration() {
+  const url = process.env.SUPABASE_URL?.trim().replace(/\/+$/, "")
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY?.trim()
+  if (!url || !key || !key.startsWith("sb_publishable_")) return null
+  return { url, key, google: process.env.SUPABASE_GOOGLE_ENABLED === "true" }
+}
+
+// Only Supabase's public key and the signed-in user's credentials reach the API.
+// All requests use the caller's row-level policies, including Storage URL signing.
+export class Supabase {
+  private config: NonNullable<ReturnType<typeof configuration>>
+  private jar: Jar
+  private origin: string
+
+  constructor(config: NonNullable<ReturnType<typeof configuration>>, jar: Jar, origin: string) {
+    this.config = config
+    this.jar = jar
+    this.origin = origin
+  }
+
+  private cookie(name: string, value: string, maxAge: number) {
+    this.jar.set(name, value, {
+      maxAge, httpOnly: true, secure: this.origin.startsWith("https:"), sameSite: "lax", path: "/",
+    })
+  }
+
+  private async request<T>(path: string, body?: unknown, token?: string, prefer?: string): Promise<T> {
+    const response = await fetch(this.config.url + path, {
+      method: body === undefined ? "GET" : "POST", cache: "no-store",
+      headers: {
+        apikey: this.config.key,
+        ...(token && { Authorization: "Bearer " + token }),
+        ...(prefer && { Prefer: prefer }),
+        ...(body !== undefined && { "Content-Type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
+    })
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null)
+      if (response.status === 429) throw new HubError(429, "Too many requests. Try again in a few minutes.")
+      if (problem?.error_code === "email_not_confirmed") throw new HubError(403, "Confirm your email before signing in.")
+      if (problem?.error_code === "weak_password") throw new HubError(400, "Choose a longer, stronger password.")
+      if (path.startsWith("/auth/v1/token?grant_type=password") && response.status < 500)
+        throw new HubError(400, "Check your email and password and try again.")
+      if (path.startsWith("/auth/v1/signup") && response.status < 500)
+        throw new HubError(400, "Couldn’t create the account. Check your email and password or sign in.")
+      if (response.status === 401 || (path.startsWith("/auth/") && response.status === 400))
+        throw new HubError(401, "Please sign in again.")
+      throw new HubError(502, "Couldn’t reach your music account. Please try again.")
+    }
+    const result = await response.text()
+    return JSON.parse(result || "null")
+  }
+
+  private save(tokens: Tokens) {
+    if (!tokens.access_token || !tokens.refresh_token || !(tokens.expires_in > 0))
+      throw new HubError(502, "The sign-in response was incomplete.")
+    this.cookie(access, tokens.access_token, Math.max(1, tokens.expires_in - 60))
+    this.cookie(refresh, tokens.refresh_token, sessionTime)
+  }
+
+  private clear() {
+    for (const name of [access, refresh, verifier]) this.cookie(name, "", 0)
+  }
+
+  private challenge() {
+    const secret = randomBytes(48).toString("base64url")
+    this.cookie(verifier, secret, 3600)
+    return createHash("sha256").update(secret).digest("base64url")
+  }
+
+  googleUrl() {
+    if (!this.config.google) throw new HubError(400, "Google sign-in is unavailable.")
+    const params = new URLSearchParams({
+      provider: "google", redirect_to: this.origin + "/auth/callback",
+      code_challenge_method: "s256", code_challenge: this.challenge(),
+    })
+    return this.config.url + "/auth/v1/authorize?" + params
+  }
+
+  async confirm(code: string) {
+    const secret = this.jar.get(verifier)?.value
+    if (!code || !secret) throw new HubError(400, "Open the verification link in the browser you used to sign up.")
+    this.save(await this.request<Tokens>("/auth/v1/token?grant_type=pkce", { auth_code: code, code_verifier: secret }))
+    this.cookie(verifier, "", 0)
+  }
+
+  async authenticate(email: string, password: string, register: boolean) {
+    if (!email || email.length > 254 || !password || password.length > 1024 || (register && password.length < 8))
+      throw new HubError(400, "Enter your email and a valid password.")
+    const result = register
+      ? await this.request<Tokens>("/auth/v1/signup?redirect_to=" + encodeURIComponent(this.origin + "/auth/callback"), {
+          email, password, code_challenge: this.challenge(), code_challenge_method: "s256",
+        })
+      : await this.request<Tokens>("/auth/v1/token?grant_type=password", { email, password })
+    if (register && !result.access_token) return { verify: true }
+    this.save(result)
+    return { verify: false }
+  }
+
+  async signOut() {
+    try {
+      const token = this.jar.get(access)?.value ?? (await this.identity())?.token
+      if (token) await this.request("/auth/v1/logout?scope=local", {}, token)
+    } finally {
+      this.clear()
+    }
+  }
+
+  async identity() {
+    const token = this.jar.get(access)?.value
+    if (token) {
+      try {
+        const user = await this.request<User>("/auth/v1/user", undefined, token)
+        return { user, token }
+      } catch (e) {
+        if (!(e instanceof HubError) || e.status !== 401) throw e
+      }
+    }
+    const refreshToken = this.jar.get(refresh)?.value
+    if (!refreshToken) return null
+    try {
+      const renewed = await this.request<Tokens & { user: User }>("/auth/v1/token?grant_type=refresh_token", {
+        refresh_token: refreshToken,
+      })
+      this.save(renewed)
+      return { user: renewed.user, token: renewed.access_token }
+    } catch (e) {
+      if (!(e instanceof HubError) || e.status !== 401) throw e
+      this.clear()
+      return null
+    }
+  }
+
+  async account(user: User, token: string): Promise<Account> {
+    const [profile] = await this.request<Profile[]>("/rest/v1/hub_profiles?select=display_name,roles,genre,bio&id=eq." + user.id, undefined, token)
+    return { id: user.id, email: user.email, profile: profile ?? null }
+  }
+
+  async profile(user: User, token: string, profile: Profile) {
+    await this.request("/rest/v1/hub_profiles?on_conflict=id", { ...profile, id: user.id }, token,
+      "resolution=merge-duplicates,return=minimal")
+  }
+
+  async library(token: string) {
+    return this.request<AudioRow[]>("/rest/v1/hub_audio?select=file,title,duration&order=created_at.desc", undefined, token)
+  }
+
+  async signedUrl(user: User, token: string, file: string, upload: boolean) {
+    const path = "/object/" + (upload ? "upload/" : "") + "sign/hub-audio/" + user.id + "/" + file
+    const result = await this.request<{ url: string; signedURL: string }>("/storage/v1" + path,
+      upload ? {} : { expiresIn: 3600 }, token)
+    const signed = upload ? result.url : result.signedURL
+    if (!signed?.startsWith(path + "?")) throw new HubError(502, "Couldn’t authorize this file.")
+    return this.config.url + "/storage/v1" + signed
+  }
+}
