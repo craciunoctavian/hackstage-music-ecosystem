@@ -1,4 +1,5 @@
 import type { Track } from "../music"
+import type { VocalFeatures } from "./vocal"
 import type { Dna } from "./signal"
 import { wav } from "./audio"
 
@@ -41,7 +42,13 @@ export async function processTrack(track: Track, signal: AbortSignal, split = fa
   const buf = await decode(track, signal, 44100)
   const left = buf.getChannelData(0).slice(),
     right = buf.numberOfChannels > 1 ? buf.getChannelData(1).slice() : undefined
-  return new Promise<Dna | Stems>((resolve, reject) => {
+  return runJob<Dna | Stems>({ left, right, rate: buf.sampleRate, split },
+    right ? [left.buffer, right.buffer] : [left.buffer], signal)
+}
+
+function runJob<T>(data: object, transfer: Transferable[], signal: AbortSignal) {
+  signal.throwIfAborted()
+  return new Promise<T>((resolve, reject) => {
     const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })
     const done = () => {
       worker.terminate()
@@ -61,10 +68,12 @@ export async function processTrack(track: Track, signal: AbortSignal, split = fa
       done()
       reject(new Error("Audio worker failed. Reload and retry."))
     }
-    worker.postMessage(
-      { left, right, rate: buf.sampleRate, split },
-      right ? [left.buffer, right.buffer] : [left.buffer]
-    )
+    try {
+      worker.postMessage(data, transfer)
+    } catch (error) {
+      done()
+      reject(error)
+    }
   })
 }
 
@@ -77,4 +86,35 @@ export async function monoAudio(track: Track, signal: AbortSignal) {
     for (let i = 0; i < left.length; i++) left[i] = (left[i] + right[i]) / 2
   }
   return wav(left, 16000)
+}
+
+export async function processVocals(
+  song: Track, source: File | Track, backing: Track | undefined, adlibs: File | undefined, signal: AbortSignal,
+) {
+  async function samples(input: Track | File) {
+    signal.throwIfAborted()
+    const file = input instanceof File ? input : null
+    if (file && file.size > limit) throw new Error("Choose stems up to 96 MiB each.")
+    const track = input instanceof File ? makeTrack(input, URL.createObjectURL(input)) : input
+    try {
+      const buf = await decode(track, signal, 16000)
+      if (Math.abs(buf.duration-song.duration) > .1)
+        throw new Error("Export each stem from the same start and end as the song.")
+      const mono = buf.getChannelData(0).slice()
+      if (buf.numberOfChannels === 2) {
+        const right = buf.getChannelData(1)
+        for (let i=0; i<mono.length; i++) mono[i] = (mono[i]+right[i])*.5
+      }
+      return mono
+    } finally {
+      if (file) URL.revokeObjectURL(track.src)
+    }
+  }
+  const lead = await samples(source)
+  const bed = backing && await samples(backing)
+  const extras = adlibs && await samples(adlibs)
+  const transfer: Transferable[] = [lead.buffer]
+  if (bed) transfer.push(bed.buffer)
+  if (extras) transfer.push(extras.buffer)
+  return runJob<VocalFeatures>({ lead, bed, extras }, transfer, signal)
 }

@@ -60,6 +60,20 @@ Cached analysis and Demucs stems require a Python virtual environment at `.venv-
 
 Optional Gemini analysis uses server-only `GEMINI_API_KEY` (`DNA_MODEL` overrides the model). Audio/chat data is shared only with explicit consent; provider charges may apply. Hosted use also requires `DNA_CLOUD_ENABLED=true`, authentication and provider spending limits.
 
+### Advanced vocal DNA
+
+Open a song in Music DNA and select **Advanced vocal DNA**. Choose the prepared Demucs vocals, add an isolated lead, or identify an a cappella track. Export stems from the same start and end as the song. A separate ad-lib stem enables a count of vocal bursts per minute. This analysis runs locally on demand.
+
+Check BPM in **Edit** before interpreting triplet runs and timing. If the backing or mix has no clear pulse, enter a known beat time in seconds. Use the playback buttons to check candidate flow switches, triplets and pauses. Pitch stability, periodicity and spectral brightness are acoustic clues. Effects and overlapping voices can change these estimates.
+
+Under **Lyrics & emotion**, paste Romanian lyrics and tap **Mark next line** at each line start and once more at the end. You can also paste timed lyrics like the example below. Parentheses mark ad-libs. The optional count after the vertical bar overrides the spelling estimate with performed lead syllables. The rate includes time until the next timestamp. Rhyme candidates use spelling and repeated phrases count distinct lines.
+
+```text
+[00:12.00] Vin pe beat (hei) | 3
+[00:13.50] Nu mă opresc | 4
+[00:15.00]
+```
+
 ## Hackstage Studio plugin connection
 
 The Hackstage Studio plugin (separate C++ repository) connects to a project. The artist sends a mix with any stems and the vocal-chain presets from their DAW as a new review version. Engineers who are project members listen, then send chain **recommendations** that the artist auditions, applies or declines in the plugin.

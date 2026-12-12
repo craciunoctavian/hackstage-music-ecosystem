@@ -1,10 +1,11 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { memo, useMemo, useState } from "react"
 import { AudioLines, BookOpen, ChevronRight, Mic2, Play, X } from "lucide-react"
 import { featureMatches, fmt, pct, range, vocalSummary, type FeatureGoal, type Recording } from "@/lib/dna/insights"
 import type { Slice, Span } from "@/lib/dna/signal"
-import { lyricReading } from "@/lib/dna/lyrics"
+import { lyricMetrics, lyricReading, markLyric } from "@/lib/dna/lyrics"
+import { useHubActions } from "../hub-context"
 import { PlayIcon } from "../tracks"
 
 type Passage = (part: Span) => void
@@ -44,9 +45,33 @@ export function Delivery({song, part, play}: {song: Recording; part: Slice; play
   </div>
 }
 
-export function Lyrics({ song, play }: {song: Recording; play: Passage}) {
+export const Lyrics = memo(function Lyrics({ song, play }: {song: Recording; play: Passage}) {
+  const { audio } = useHubActions()
   const [draft,setDraft] = useState("")
-  const data = useMemo(()=>lyricReading(draft),[draft])
+  const [undo,setUndo] = useState("")
+  const [issue,setIssue] = useState("")
+  function edit(value: string) {
+    setDraft(value)
+    setUndo("")
+    setIssue("")
+  }
+  function mark() {
+    const player = audio.current
+    if (!player || player.getAttribute("src") !== song.track.src || player.readyState < 1) {
+      setIssue("Play this song first, then tap at the start of each line.")
+      return
+    }
+    try {
+      const next = markLyric(draft,Math.min(player.currentTime,song.dna.duration))
+      setUndo(draft)
+      setDraft(next)
+      setIssue("")
+    } catch (e) {
+      setIssue((e as Error).message)
+    }
+  }
+  const metrics = useMemo(()=>lyricMetrics(draft,song.dna.duration),[draft,song.dna.duration])
+  const data = useMemo(()=>lyricReading(metrics.clean),[metrics.clean])
   const ai = song.reading
   return <div className="dn-box dn-lyrics" id="dn-lyrics">
     <h2><BookOpen/>Lyrics &amp; emotion</h2>
@@ -60,11 +85,53 @@ export function Lyrics({ song, play }: {song: Recording; play: Passage}) {
         <span><Play/>{fmt(row.start)}</span><div><b>{row.mood}</b><small>{row.evidence}</small></div>
       </button>)}
     </>}
-    <p>Paste Romanian lyrics to explore themes on this device. The text stays in this tab and clears when you switch songs.</p>
-    <textarea aria-label="Romanian lyrics" placeholder="Lipește versurile aici…" value={draft} maxLength={12000} rows={4} autoComplete="off" spellCheck={false} autoCorrect="off" onChange={e=>setDraft(e.target.value)}/>
+    <p>Paste Romanian lyrics to find rhymes, repeated hooks and themes. The text stays in this tab and clears when you switch songs.</p>
+    <details className="dn-cue-format">
+      <summary>Add timestamps for syllables per second</summary>
+      <p>Start each line with a time. Add a final time on its own to close the last line. Mark ad-libs in parentheses. For an exact count, add a vertical bar and the number of performed lead syllables.</p>
+      <pre>{`[00:12.00] Vin pe beat (hei) | 3
+[00:13.50] Nu mă opresc | 4
+[00:15.00]`}</pre>
+    </details>
+    <textarea aria-label="Romanian lyrics" placeholder="Lipește versurile aici…" value={draft} maxLength={12000} rows={4} autoComplete="off" spellCheck={false} autoCorrect="off" onChange={e=>edit(e.target.value)}/>
     {draft && <div className="dn-row">
       <small>{data.lines} lines · {data.words} words · {data.repeated} repeated lines</small>
-      <button className="dn-link" onClick={()=>setDraft("")}><X/>Clear lyrics</button>
+      <button className="dn-link" onClick={()=>edit("")}><X/>Clear lyrics</button>
+    </div>}
+    {draft.trim() && <>
+      <div className="dn-actions dn-mark">
+        <button className="dn-chip" onClick={()=>play({start:0,end:song.dna.duration})}><Play/>Play from start</button>
+        <button className="dn-chip" onClick={mark}>Mark next line</button>
+        {undo && <button className="dn-link" onClick={()=>edit(undo)}>Undo mark</button>}
+      </div>
+      <small>Tap at each line start while listening. Tap once more at the end of the last line.</small>
+      {issue && <p role="alert">{issue}</p>}
+    </>}
+    {metrics.invalid && <p role="alert">Use increasing times within this track, in [mm:ss.xx] format.</p>}
+    {metrics.adlibs > 0 && <p>{metrics.adlibs} marked ad-libs{metrics.adlibRate !== null && " · "+metrics.adlibRate.toFixed(1)+" per minute across timed lines"}</p>}
+    {metrics.lineCount > 0 && <div className="dn-vocal-data">
+      <h3>Delivery &amp; rhyme density</h3>
+      <div className="dn-engineering">
+        <div><small>Syllables / s</small><b>{metrics.rate === null ? "Add times" : metrics.rate.toFixed(2)}</b>
+          {metrics.rate !== null && <small>{metrics.estimated ? "Estimated" : "Counted"} · {metrics.timed.length} timed lines</small>}</div>
+        <div><small>Internal rhymes</small><b>{pct(metrics.internal/metrics.wordCount)}</b><small>of words</small></div>
+        <div><small>End rhymes</small><b>{metrics.lineCount > 1 ? pct(metrics.ends/metrics.lineCount) : "Add lines"}</b><small>of lines</small></div>
+      </div>
+      {metrics.pairs.length > 0 && <div className="dn-actions">
+        {metrics.pairs.map(pair=><span className="dn-tag" key={pair}>{pair}</span>)}
+      </div>}
+      <p>Rhyme candidates use similar spellings within a line or across four nearby line endings. Stress and pronunciation can change the result.</p>
+      {metrics.rate !== null && <>
+        <p>Line rates include gaps up to the next timestamp. {metrics.estimated && "Unmarked counts use Romanian vowel patterns. Correct elisions and English words with a manual count."}</p>
+        <div className="dn-moments">{metrics.timed.map(cue=>
+          <button key={cue.start} className="dn-chip" onClick={()=>play({start:cue.start,end:cue.end})}>
+            <Play/>{fmt(cue.start)} · {cue.manual ? "" : "≈"}{cue.rate.toFixed(1)} syll/s
+          </button>)}</div>
+      </>}
+      {metrics.repeated.length > 0 && <>
+        <h3>Repeated phrases</h3>
+        {metrics.repeated.map(p=><div key={p.text} className="dn-phrase"><b>{p.times}×</b> {p.text}</div>)}
+      </>}
     </div>}
     {data.lines > 0 && <div aria-live="polite">
       {data.groups.length ? <>
@@ -81,7 +148,7 @@ export function Lyrics({ song, play }: {song: Recording; play: Passage}) {
       Explore optional audio analysis <ChevronRight/>
     </button>}
   </div>
-}
+})
 
 type FeatureProps = {
   goal: FeatureGoal

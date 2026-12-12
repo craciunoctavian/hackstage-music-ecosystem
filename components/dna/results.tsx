@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import {
   AudioLines,
   Check,
@@ -40,6 +40,7 @@ import { PlayIcon } from "../tracks"
 import { type Entry, useDna } from "./session"
 import { Fingerprint, Wave, StemBalance } from "./visuals"
 import { Delivery, Features, Lyrics } from "./lab"
+import { VocalLab } from "./vocal-lab"
 import { Assistant } from "./assistant"
 
 const bandNames = [
@@ -131,19 +132,19 @@ export function Results({
   function patch(changes: Partial<Entry>) {
     setEntries((list) => list.map((x) => (x.track.src === track.src ? { ...x, ...changes } : x)))
   }
-  function listen(t: Track, at: number, end?: number, previewGain = 1) {
+  const listen = useCallback((t: Track, at: number, end?: number, previewGain = 1) => {
     if (t.src === track.src) setTime(at)
     reviewPlay(t, { at, end: end && end < t.duration - 0.1 ? end : undefined, autoplay: true, previewGain })
-  }
+  }, [reviewPlay, track.src])
   function compareTo(item: Entry, at: number) {
     setReferenceTime(at)
     setCompare(item.track.src)
     document.getElementById("dn-compare")?.scrollIntoView({ block: "center", behavior: "smooth" })
   }
-  function passage(span: Span) {
+  const passage = useCallback((span: Span) => {
     setSelected(span)
     listen(track, span.start, span.end)
-  }
+  }, [listen, track])
   function seek(at: number) {
     const t = Math.max(0, Math.min(d.duration - 0.05, at))
     setSelected(clip(d, t))
@@ -367,7 +368,7 @@ export function Results({
       </div>
 
       <div className="dn-jumps">
-        {[[ "dn-matches", "Matches" ], ["dn-voice", "Vocal profile"], ["dn-lyrics","Lyrics & emotion"], ["dn-notes","Mix notes"]].map(([id,label])=>
+        {[[ "dn-matches", "Matches" ], ["dn-vocal-lab", "Advanced vocal DNA"], ["dn-voice", "Vocal profile"], ["dn-lyrics","Lyrics & emotion"], ["dn-notes","Mix notes"]].map(([id,label])=>
           (id !== "dn-voice" || v || d.channels===2 || song.stems) &&
           <button key={id} onClick={()=>document.getElementById(id)?.scrollIntoView({block:"start"})}>{label}<ChevronRight/></button>)}
       </div>
@@ -669,6 +670,7 @@ export function Results({
             jump={(t) => passage(clip(d, t))}
             save={(reading) => patch({ reading })}
           />
+          <VocalLab key={demucs && song.stems?.separated ? song.stems.center.src : song.track.src} song={song} play={passage} />
           <Lyrics song={song} play={passage} />
           {song.reading && (
             <div className="dn-box">

@@ -945,3 +945,47 @@
   .dn-section h2 {font-size:19px;}
   .dn-hero .dn-summary .dn-row {flex-wrap:wrap;}
 }
+
+.dn-vocal-lab { overflow-wrap: anywhere; scroll-margin-top: 16px; }
+.dn-stems, .dn-stem-input, .dn-moments {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  align-items: center;
+}
+.dn-stems, .dn-moments { flex-wrap: wrap; margin-block: 12px; }
+.dn-stem-input { max-width: 100%; }
+.dn-stem-input .dn-btn { min-width: 0; border-style: dashed; }
+.dn-stem-input span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dn-vocal-data { margin-top: 18px; border-top: 1px solid var(--dn-border); }
+.dn-vocal-data h3 { font-weight: 650; font-size: 15px; margin: 18px 0 9px; }
+.dn-vocal-data .dn-row { flex-wrap: wrap; color: var(--dn-mint); }
+.dn-vocal-data label { color: #b9b8cb; font-size: 12px; }
+.dn-vocal-data input {
+  width: 86px;
+  margin-left: 4px;
+  background: #101016;
+  color: #efeafa;
+  border: 1px solid #ffffff24;
+  border-radius: 8px;
+  padding: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.dn-vocal-data input[aria-invalid=true] { border-color: #ff977b; }
+.dn-vocal-data .dn-engineering { margin-bottom: 12px; }
+.dn-vocal-data .dn-engineering b { color: #e2d4ff; }
+.dn-vocal-data .dn-engineering small { font-size: 11px; }
+.dn-hold { margin: 9px 0 14px; height: 6px; background: #ffffff10; border-radius: 8px; }
+.dn-hold span { display: block; height: 100%; background: linear-gradient(90deg, #aa82ff, var(--dn-mint)); border-radius: inherit; }
+.dn-vocal-data summary, .dn-cue-format summary { cursor: pointer; color: #c4a8ff; font-size: 13px; font-weight: 560; }
+.dn-cue-format { margin-bottom: 12px; }
+.dn-cue-format pre { font-size: 12px; white-space: pre-wrap; background: #101016; padding: 12px; border-radius: 10px; }
+.dn-moments { max-height: 184px; overflow-y: auto; padding: 3px; }
+.dn-moments button { font-variant-numeric: tabular-nums; }
+.dn-phrase { padding: 8px 0; font-size: 13px; border-top: 1px solid var(--dn-border); }
+.dn-phrase b { display: inline-block; min-width: 30px; color: var(--dn-mint); }
+@media (max-width: 600px) {
+  .dn-vocal-data input { font-size: 16px; }
+  .dn-stem-input { width: 100%; }
+}
+.dn-mark { margin: 12px 0 6px; }

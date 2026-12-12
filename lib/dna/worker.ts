@@ -1,9 +1,11 @@
+import { vocalFeatures } from "./vocal"
 import { analyze } from "./signal"
 import { centerPreview } from "./audio"
 
-self.onmessage = ({ data: { left, right, rate, split } }) => {
+self.onmessage = ({ data: { left, right, rate, split, lead, bed, extras } }) => {
   try {
-    if (split) {
+    if (lead) self.postMessage({ result: vocalFeatures(lead, bed, extras) })
+    else if (split) {
       if (!right) throw new Error("A stereo track is required for center focus.")
       const stems = centerPreview(left, right, rate)
       self.postMessage({ result: stems }, { transfer: [stems.center, stems.backing] })
