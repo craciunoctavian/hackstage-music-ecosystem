@@ -142,7 +142,7 @@ export class Supabase {
                     case "42P01":
                         throw new HubError(
                             503,
-                            "Review workspaces aren’t ready. Apply the database migrations with npm run db:push, then try again.",
+                            "Review workspaces aren’t ready. Run npm run db:media:setup, then npm run db:review:setup on the server. If review objects already exist, reconcile their setup instead of replaying it.",
                         );
                     case "P0002":
                         throw new HubError(
@@ -198,7 +198,7 @@ export class Supabase {
                 });
                 throw new HubError(
                     503,
-                    "Cloud accounts aren’t ready. Apply the database migrations with npm run db:push, then try again.",
+                    "Audio storage isn’t ready. Run npm run db:media:setup on the server, then try again.",
                 );
             }
             if (response.status === 429)

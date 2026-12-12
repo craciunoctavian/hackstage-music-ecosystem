@@ -15,7 +15,7 @@ function client() {
 }
 
 for (const code of ["PGRST205", "42P01"]) {
-    test(`missing application schema (${code}) reports migration setup without leaking upstream details`, async (t) => {
+    test(`missing application schema (${code}) reports the correct setup without leaking upstream details`, async (t) => {
         const log = t.mock.method(console, "error", () => {});
         t.mock.method(globalThis, "fetch", async () =>
             Response.json(
@@ -29,7 +29,7 @@ for (const code of ["PGRST205", "42P01"]) {
         );
         const api = client();
         for (const [operation, setup] of [
-            [() => api.library("test-token"), "npm run db:push"],
+            [() => api.library("test-token"), "npm run db:media:setup"],
             [
                 () =>
                     api.account(

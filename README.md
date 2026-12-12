@@ -20,7 +20,7 @@ Open [localhost:3000](http://localhost:3000). No API keys or external services a
 3. Open a track’s options to like it or add it to a playlist. Demo likes and playlists stay in this browser.
 4. Choose Upload to preview audio privately in the current tab. The browser reads the file using a local object URL. Reloading clears uploaded tracks.
 
-The sample artist profiles, sample projects and catalog music metadata are demo data. The audio files are original synthesized instrumentals. Private review projects on `/projects` are separate, persisted records. Music DNA is available at `/music-dna`. Connect and Content Studio remain upcoming tools. Authentication, private cloud uploads and review workspaces require the backend setup below.
+The sample artist profiles, sample projects and catalog music metadata are demo data. The audio files are original synthesized instrumentals. Private review projects on `/projects` are separate, persisted records. Music DNA is available at `/music-dna`. Fan Discovery is available at `/discover` as a browser-local public-catalog prototype. Connect and Content Studio remain upcoming tools. Authentication, private cloud uploads and review workspaces require the backend setup below.
 
 ## Music DNA
 
@@ -57,13 +57,25 @@ The analyzer estimates tempo, key, K-weighted gated loudness, fourfold interpola
 
 Set `GEMINI_API_KEY` server-side and restart the local server. `DNA_MODEL` overrides the model name. The audio button asks before sending the selected song as a full mono recording, up to 440 seconds. The separate chat checkbox shares the question, recent turns and selected recording’s measurements and available AI interpretation. Local matching never needs a cloud request. To enable hosted inference, set `DNA_CLOUD_ENABLED=true` and configure authentication, the correct origin and provider spending limits. The in-memory throttle resets on restart and applies per process.
 
+## Fan Discovery
+
+Open **Fan Discovery** in navigation, or `/discover`. The Music fan home now links here.
+
+- Play a curated 15–30-second hook, swipe the artwork or use the browse arrows, save/share a sound, listen to the full song, and follow its artists. Preview playback uses the existing shared audio element and stops at its hook boundary. Leaving Discovery stops a hook but preserves full-song playback.
+- Describe a mood such as “driving alone at night,” choose a scene, or tune your genres. Matching uses curated mood/feature metadata, saves, skips, and artist diversity—not popularity. This is deterministic local matching, **not a trained AI model or automatic audio analysis**.
+- Try **Early finds** and community-tagged **Preview room** demos. These public synthetic recordings are not real unreleased exclusives or a gated artist-publication service. Private uploads and review mixes are never candidates.
+- **Saved** shares hearts with the existing library. **Fan Passport** records first actual hook starts, follows, self-reported concerts, and removable self-reported support marks, with JSON export. Timestamps are browser-local records, not verified proof or global early-listener ranks. Merchandise, payments, and ticketing are not connected.
+- **Challenges** require each candidate preview to actually start before one local choice is locked. **Feedback** displays and exports the latest 1,000 local events, not cross-fan analytics. Completion requires at least 90% measured, unmuted forward progress to the hook endpoint; a seek-to-end does not count. Browser scheduling can affect measurement. Shares/full-song clicks do not prove delivery or a completed full listen.
+
+Discovery records are browser-local, validated on restore, and separated between the guest and each account. They are not synced across devices or sent to an external analytics/AI service; export before clearing browser storage. Server-verified discovery receipts, artist-approved gated media, hosted taste profiles, AI hook extraction, commerce, and consented community analytics remain separate backend work.
+
 ## Authentication and roles
 
 Supabase Auth manages email/password credentials, immediate signup sessions, optional Google sign-in, refresh and logout. Passwords are not duplicated in the application database. Prisma 7's `User` model maps to the existing private `hub_profiles` table, linked to `auth.users`. It includes a unique Auth-derived email, display name, enum-backed roles, default home role and timestamps. Profile reads/writes still use the verified caller's JWT and row-level security, not a privileged Prisma connection.
 
 All eight roles are supported: **Artist, Producer, Sound engineer, Songwriter, DJ, Manager, Label and Music fan**. Signup requires a display name and one or more roles. Select a default home view during signup, edit roles from **My profile & roles**, and switch between selected roles on Home. The switch persists in the database and changes only the home view, without overwriting other profile edits or resetting the player.
 
-Each home links to implemented tools: artists upload demos, producers upload beats, engineers review mixes, songwriters upload guide vocals, DJs build sets using browser-local playlists, managers open assigned projects, labels discover sample artists, and fans explore music. These are personalized entry points, not a marketplace, roster system, public fan-preview service or new permission tiers. A Manager, Label or Sound engineer role never grants access to somebody else's projects. Existing project owner/editor/reviewer/listener membership remains the authority.
+Each home links to implemented tools: artists upload demos, producers upload beats, engineers review mixes, songwriters upload guide vocals, DJs build sets using browser-local playlists, managers open assigned projects, labels discover sample artists, and fans open the hook-based discovery feed. These are personalized entry points, not a marketplace, roster system, public fan-preview service or new permission tiers. A Manager, Label or Sound engineer role never grants access to somebody else's projects. Existing project owner/editor/reviewer/listener membership remains the authority.
 
 ### Prototype database setup
 
@@ -77,7 +89,7 @@ npm run db:auth:setup
 
 This uses the configured `DIRECT_URL` (or `DATABASE_URL`) and applies the repeatable [`prisma/setup-auth.sql`](prisma/setup-auth.sql). It installs owner-only profile access, the `auth.users` foreign key, validated signup-profile creation, protected email/timestamps and Auth email synchronization. It preserves existing accounts/data and does not require or invent migration history. Existing accounts without a profile complete onboarding after signing in. For this prototype, turn **Confirm email OFF** in Supabase **Authentication → Sign In / Providers → Email**. Successful registration immediately starts a session; there is no inbox-verification step. Signup checks this setting before creating an account, so an accidentally re-enabled requirement produces an actionable setup error instead of sending confirmation emails. This hosted setting cannot be changed with the app’s publishable key or a normal database schema command.
 
-The setup is auth-only: it does not create the separate private-audio bucket/view or review workspace schema. Those features need their own database setup. Invalid/incompatible existing data causes a rollback with an actionable error, not a reset. Account database errors are shown with **Retry / Sign out**, rather than being mislabeled as missing environment configuration.
+The setup is auth-only: it does not create the separate private-audio bucket/view or review workspace schema. Those features use `db:media:setup` and `db:review:setup` below. Invalid/incompatible existing data causes a rollback with an actionable error, not a reset. Account database errors are shown with **Retry / Sign out**, rather than being mislabeled as missing environment configuration.
 
 ### Configure and try authentication
 
@@ -93,30 +105,29 @@ The Auth setup derives email/timestamps from Auth, synchronizes later Auth email
 
 ## Cloud database setup
 
-The database tooling uses Prisma 7. Configure the Supabase URL and publishable key, plus `DIRECT_URL` for migrations, in the root `.env` file. The optional server-side Prisma client also needs `DATABASE_URL`. Client generation and builds do not require database credentials; database commands prefer `DIRECT_URL` and fall back to `DATABASE_URL`. Never commit credentials.
+The database tooling uses Prisma 7. Configure the Supabase URL and publishable key, plus `DIRECT_URL` for administrator setup, in the root `.env` file. The optional server-side Prisma client also needs `DATABASE_URL`. Client generation and builds do not require database credentials; database commands prefer `DIRECT_URL` and fall back to `DATABASE_URL`. Never commit credentials.
 
-**Migration prerequisite:** keep/reconcile the original Hub and review migration history before deploying. The role upgrade is not a replacement baseline, and the plugin migration also depends on the review schema. If these earlier migration files were removed locally, resolve that intentionally before running a fresh deployment; do not reset the database, mark missing objects as installed, or apply only the later migrations to an empty database.
+### Current profile-only prototype
 
-```sh
-npm run db:push
-npm run db:status
-```
-
-The initial migration creates `hub_profiles`, the `hub_audio` view, the private `hub-audio` bucket and owner-only policies. Missing application tables or views produce a setup error, not an empty library.
-
-If the initial deployment reports `P3005` because this Hackstage schema already contains manually created tables, review the migration before reconciling it. The initial SQL is re-runnable; execute it first, and mark it applied only after execution succeeds:
+A working account does not install the private library or review workspace. If the logs show `PGRST205` for `hub_audio` and `/api/review` returns 503, use the explicit setups against the **same dedicated Supabase project**, with the current enum-backed `hub_profiles` table already in place:
 
 ```sh
-npm exec -- prisma db execute --file prisma/migrations/20261212000000_initial_hub/migration.sql
-npm exec -- prisma migrate resolve --applied 20261212000000_initial_hub
-npm run db:status
+bun run db:media:setup
+bun run db:review:setup
+bun dev
 ```
 
-Do not use this recovery procedure for an unrelated database, mark missing objects as installed, or reset a database to resolve this error.
+The equivalent `npm run` commands also work. These commands execute [`prisma/setup-media.sql`](prisma/setup-media.sql) and [`prisma/setup-review.sql`](prisma/setup-review.sql), not Prisma schema synchronization.
+
+- **Media setup is repeatable:** creates a missing private bucket and owner-filtered `security_invoker` library view, and reinstalls only the two named owner-only Storage policies. It preserves stored audio and existing private-bucket settings. Conflicting objects or unrelated client-applicable Storage policies cause a complete rollback for administrator review.
+- **Review setup is one-time and additive:** creates the seven missing review tables, hardened functions, and member-scoped RLS. It refuses any existing/partial review objects; do not rerun it over a working review deployment or delete data to make it pass.
+- Both scripts validate prerequisites, bound lock waits, notify PostgREST to reload its schema on commit, and leave Auth/profile data and Prisma migration history untouched. Use `db:auth:setup` separately only for the account setup described above.
+
+The original migration directory was removed in the auth revision. `db:push` still means `prisma migrate deploy`; without the original files it cannot create these objects. For a deployment with migration history, recover and reconcile the original applied files/checksums deliberately instead of replaying setup. Never restore the old `text[]` profile baseline over the current `HubRole` model, mark missing objects as installed, use `prisma db push` with the intentionally partial schema, or reset an existing database.
 
 ## Private mix review
 
-Apply the additive review migration with `npm run db:push` after reviewing the SQL. It creates seven review tables, member-scoped row-level policies, and transactional RPCs. Review data is deliberately SQL-managed; do not use `prisma db push` to reconcile it with the smaller Prisma model.
+For the current profile-only prototype, run `npm run db:media:setup`, then the one-time `npm run db:review:setup` after reviewing the SQL. On an existing migrated deployment, reconcile its original migrations instead. Review setup creates seven review tables, member-scoped row-level policies, and transactional RPCs. Review data is deliberately SQL-managed; do not use `prisma db push` to reconcile it with the smaller Prisma model.
 
 Review playback also needs **server-only `SUPABASE_SECRET_KEY`** (`sb_secret_…`), or a legacy `SUPABASE_SERVICE_ROLE_KEY` JWT, in the server environment. Restart/redeploy after configuring it. Never prefix this key with `NEXT_PUBLIC_`, send it to the browser, or commit it. Normal authentication and database requests still use the publishable key and the signed-in user's JWT. Only exact-object media signing uses the server key, after caller-authorized RPC checks.
 

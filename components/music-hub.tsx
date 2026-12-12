@@ -5,6 +5,7 @@ import { advance, catalogPreferences, initialPlaylists, shuffled, toggleTrack, t
 import { getUploads } from "@/lib/hub-client"
 import { ReviewError, reviewRequest } from "@/lib/review-client"
 import { switchReviewAudio, type ReviewPlaybackOptions } from "@/lib/review-playback"
+import { createDiscoveryPlayback, discoveryHook, isPublicDiscoveryTrack, type DiscoveryHook } from "@/lib/discovery-playback"
 import { useAccount } from "./account"
 import { HubContext, type Panel } from "./hub-context"
 import { DnaSession } from "./dna/session"
@@ -22,6 +23,9 @@ export function MusicHub({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState(tracks[0])
   const currentTrack = useRef(tracks[0])
   const pendingSource = useRef<(() => void) | null>(null)
+  const discovery = useRef<ReturnType<typeof createDiscoveryPlayback> | null>(null)
+  const autoAdvance = useRef(true)
+  const [hook, setHook] = useState<DiscoveryHook | null>(null)
   const [library, setLibrary] = useState(tracks)
   const [recent, setRecent] = useState(tracks.slice(1))
   const [queue, setQueue] = useState(tracks)
@@ -32,6 +36,53 @@ export function MusicHub({ children }: { children: ReactNode }) {
   const [likes, setLikes] = useState<TrackId[]>([])
   const [playlists, setPlaylists] = useState(initialPlaylists)
   const [error, setError] = useState("")
+
+  const cancelSource = useCallback(() => {
+    pendingSource.current?.()
+    pendingSource.current = null
+    discovery.current?.cancel()
+    setHook(null)
+  }, [])
+
+  const discoveryPlayback = useCallback(() => {
+    if (!audio.current) return null
+    if (!discovery.current) discovery.current = createDiscoveryPlayback(audio.current, setError)
+    return discovery.current
+  }, [])
+
+  const playHook = useCallback((track: Track, start: number, duration: number) => {
+    if (!audio.current || !discoveryHook(track, start, duration)) return
+    cancelSource()
+    autoAdvance.current = false
+    currentTrack.current = track
+    setCurrent(track)
+    setQueue([track])
+    setOrder([track])
+    setError("")
+    const playback = discoveryPlayback()!
+    setHook(playback.playHook(track, start, duration))
+    pendingSource.current = playback.cancel
+  }, [cancelSource, discoveryPlayback])
+
+  const stopHook = useCallback(() => {
+    if (!discovery.current?.stopHook()) return
+    pendingSource.current = null
+    setHook(null)
+  }, [])
+
+  const playFullSong = useCallback((track: Track) => {
+    if (!audio.current || !isPublicDiscoveryTrack(track)) return
+    cancelSource()
+    autoAdvance.current = true
+    currentTrack.current = track
+    setCurrent(track)
+    setQueue([track])
+    setOrder([track])
+    setError("")
+    const playback = discoveryPlayback()!
+    playback.playFullSong(track)
+    pendingSource.current = playback.cancel
+  }, [cancelSource, discoveryPlayback])
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -61,12 +112,12 @@ export function MusicHub({ children }: { children: ReactNode }) {
     })
     return () => {
       active = false
-      pendingSource.current?.()
+      cancelSource()
       el?.pause()
       urls.forEach(url => URL.revokeObjectURL(url))
       urls.clear()
     }
-  }, [accountId])
+  }, [accountId, cancelSource])
 
   // Preview attenuation never raises the player's selected volume.
   const output = useRef({ volume: 0.75, gain: 1 })
@@ -89,8 +140,7 @@ export function MusicHub({ children }: { children: ReactNode }) {
     })
     setRecent(retained)
     if (currentTrack.current.reviewProjectId === projectId) {
-      pendingSource.current?.()
-      pendingSource.current = null
+      cancelSource()
       audio.current?.pause()
       if (audio.current) {
         audio.current.src = tracks[0].src
@@ -100,11 +150,12 @@ export function MusicHub({ children }: { children: ReactNode }) {
       setCurrent(tracks[0])
       setPlaying(false)
     }
-  }, [])
+  }, [cancelSource])
 
   const reviewPlay = useCallback((track: Track, options: ReviewPlaybackOptions = {}) => {
     if (!audio.current) return
-    pendingSource.current?.()
+    cancelSource()
+    autoAdvance.current = true
     output.current.gain = Math.min(1, Math.max(0, options.previewGain ?? 1))
     audio.current.volume = output.current.volume * output.current.gain
     currentTrack.current = track
@@ -113,7 +164,7 @@ export function MusicHub({ children }: { children: ReactNode }) {
     setOrder([track])
     setError("")
     pendingSource.current = switchReviewAudio(audio.current, track, options, setError)
-  }, [])
+  }, [cancelSource])
 
   // Keep checking even after leaving the workspace: the persistent player must not
   // retain a revoked project merely because its page is no longer mounted.
@@ -168,8 +219,8 @@ export function MusicHub({ children }: { children: ReactNode }) {
 
   function start(track: Track, restart = false) {
     const el = audio.current!
-    pendingSource.current?.()
-    pendingSource.current = null
+    cancelSource()
+    autoAdvance.current = true
     setError("")
     if (track !== currentTrack.current) {
       output.current.gain = 1
@@ -178,13 +229,16 @@ export function MusicHub({ children }: { children: ReactNode }) {
       currentTrack.current = track
       setCurrent(track)
     } else if (restart) el.currentTime = 0
+    let cancelled = false
+    pendingSource.current = () => { cancelled = true }
     el.play().catch(err => {
-      if (err.name !== "AbortError") setError("Playback failed. Try another track or audio format.")
+      if (!cancelled && err.name !== "AbortError") setError("Playback failed. Try another track or audio format.")
     })
   }
 
   function play(track: Track, list?: Track[]) {
-    if (track === current && !audio.current!.paused) return audio.current!.pause()
+    cancelSource()
+    if (track === currentTrack.current && !audio.current!.paused) return audio.current!.pause()
     if (list && list !== queue) {
       setOrder(list)
       setQueue(shuffle ? shuffled(list, track) : list)
@@ -193,7 +247,8 @@ export function MusicHub({ children }: { children: ReactNode }) {
   }
 
   function skip(step: 1 | -1, ended = false) {
-    const next = advance(queue, current, step, repeat, ended)
+    cancelSource()
+    const next = advance(queue, currentTrack.current, step, repeat, ended)
     if (next) start(next, true)
     else setPlaying(false)
   }
@@ -205,17 +260,21 @@ export function MusicHub({ children }: { children: ReactNode }) {
     play(track, [track])
   }
 
-  return <HubContext.Provider value={{ current, playing, play, audio, reviewPlay, stopReview, queue, recent, library, playlists, likes, like, open }}>
+  return <HubContext.Provider value={{ current, playing, play, playHook, stopHook, playFullSong, hook, audio, reviewPlay, stopReview, queue, recent, library, playlists, likes, like, open }}>
     <Navigation />
     <main><DnaSession>{children}</DnaSession></main>
     <audio ref={audio} preload="metadata" src={tracks[0].src}
       onPlaying={() => {
+        if (audio.current?.paused) return
         setPlaying(true)
         const track = currentTrack.current
         setRecent(old => old[0]?.id === track.id ? old : [track, ...old.filter(t => t.id !== track.id)])
       }}
-      onPause={() => setPlaying(false)}
+      onPause={() => { if (audio.current?.paused) setPlaying(false) }}
       onError={() => {
+        if (!audio.current?.error) return
+        if (discovery.current?.active) { setPlaying(false); return }
+        cancelSource()
         const projectId = currentTrack.current.reviewProjectId
         if (projectId) stopReview(projectId)
         setPlaying(false)
@@ -223,9 +282,17 @@ export function MusicHub({ children }: { children: ReactNode }) {
           ? "This mix is unavailable. Refresh the project to check access."
           : "Audio is unavailable. Try another track or format.")
       }}
-      onEnded={() => skip(1, true)}
+      onEnded={() => {
+        // A stopped hook or a queued ended event from an old source cannot advance.
+        if (autoAdvance.current && !discovery.current?.hook && audio.current?.ended) skip(1, true)
+      }}
     />
-    <Player audio={audio} setOutput={setOutput} seek={time => { audio.current!.currentTime = time }} skip={skip} expanded={panel?.kind === "expanded"}
+    <Player audio={audio} setOutput={setOutput}
+      togglePlayback={() => { if (!discovery.current?.toggle()) play(currentTrack.current) }}
+      seek={time => {
+        if (!Number.isFinite(time)) return
+        if (!discovery.current?.seek(time)) audio.current!.currentTime = time
+      }} skip={skip} expanded={panel?.kind === "expanded"}
       shuffle={shuffle} toggleShuffle={() => {
         setQueue(shuffle ? order : shuffled(order, current))
         setShuffle(!shuffle)

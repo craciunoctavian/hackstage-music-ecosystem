@@ -10,6 +10,7 @@ import { Modal } from "./ui/dialog"
 type PlayerProps = {
   audio: RefObject<HTMLAudioElement | null>
   seek: (time: number) => void
+  togglePlayback?: () => void
   setOutput: (volume: number, muted: boolean) => void
   skip: (step: 1 | -1) => void
   expanded: boolean
@@ -19,41 +20,47 @@ type PlayerProps = {
   toggleRepeat: () => void
 }
 
-export function Player({ audio, seek, setOutput, skip, expanded, shuffle, toggleShuffle, repeat, toggleRepeat }: PlayerProps) {
-  const { current, playing, play, open } = useHub()
+export function Player({ audio, seek, togglePlayback, setOutput, skip, expanded, shuffle, toggleShuffle, repeat, toggleRepeat }: PlayerProps) {
+  const { current, playing, play, hook, open } = useHub()
   const [time, setTime] = useState(0)
   const [volume, setVolume] = useState(0.75)
   const [muted, setMuted] = useState(false)
   useEffect(() => {
     const el = audio.current!
     const update = () => setTime(el.currentTime)
-    el.addEventListener("timeupdate", update)
-    return () => el.removeEventListener("timeupdate", update)
+    const events = ["timeupdate", "loadedmetadata", "emptied", "seeking", "seeked"]
+    events.forEach(event => el.addEventListener(event, update))
+    return () => events.forEach(event => el.removeEventListener(event, update))
   }, [audio])
   useEffect(() => {
     setOutput(volume, muted)
   }, [setOutput, volume, muted])
 
+  const activeHook = hook?.trackId === current.id ? hook : null
+  const rangeStart = activeHook?.start ?? 0
+  const rangeEnd = activeHook?.end ?? current.duration
+  const position = Math.max(rangeStart, Math.min(time, rangeEnd))
+  const subtitle = activeHook ? "Discovery hook · " + byline(current) : byline(current)
   const Volume = muted || !volume ? VolumeX : volume < 0.5 ? Volume1 : Volume2
   const Loop = repeat === "one" ? Repeat1 : Repeat
   const controls = <div className="transport">
     <div className="buttons">
       <button className="control mode" aria-label="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle}><Shuffle /></button>
       <button className="control back" aria-label="Previous track" onClick={() => skip(-1)}><SkipBack fill="currentColor" /></button>
-      <button className="main-play" aria-label={playing ? "Pause" : "Play"} onClick={() => play(current)}><PlayIcon active={playing} size={19} /></button>
+      <button className="main-play" aria-label={playing ? "Pause" : "Play"} onClick={() => togglePlayback ? togglePlayback() : play(current)}><PlayIcon active={playing} size={19} /></button>
       <button className="control" aria-label="Next track" onClick={() => skip(1)}><SkipForward fill="currentColor" /></button>
       <button className="control mode" aria-label={"Repeat: " + repeat} aria-pressed={repeat !== "off"} onClick={toggleRepeat}><Loop /></button>
     </div>
     <div className="timeline">
-      <span>{clock(time)}</span>
-      <input type="range" min={0} step={0.1} max={current.duration} value={time} aria-label="Seek" aria-valuetext={clock(time)}
-        style={{ backgroundSize: (time / (current.duration || 1)) * 100 + "% 100%" }}
+      <span>{clock(position)}</span>
+      <input type="range" min={rangeStart} step={0.1} max={rangeEnd} value={position} aria-label={activeHook ? "Seek Discovery hook" : "Seek"} aria-valuetext={clock(position)}
+        style={{ backgroundSize: ((position - rangeStart) / (rangeEnd - rangeStart || 1)) * 100 + "% 100%" }}
         onChange={e => {
           const next = Number(e.target.value)
           seek(next)
           setTime(next)
         }} />
-      <span>{clock(current.duration)}</span>
+      <span>{clock(rangeEnd)}</span>
     </div>
   </div>
   return <>
@@ -61,7 +68,7 @@ export function Player({ audio, seek, setOutput, skip, expanded, shuffle, toggle
       <div className="now">
         <button className="current" aria-label={"Now playing: " + current.title} onClick={() => open({ kind: "expanded" })}>
           <Cover track={current} />
-          <span className="min-w-0"><strong>{current.title}</strong><span className="subtitle">{byline(current)}</span></span>
+          <span className="min-w-0"><strong>{current.title}</strong><span className="subtitle">{subtitle}</span></span>
         </button>
         <Like track={current} />
       </div>
@@ -83,7 +90,7 @@ export function Player({ audio, seek, setOutput, skip, expanded, shuffle, toggle
       <div className="expanded">
         <Cover track={current} />
         <div className="my-5 flex items-center justify-between gap-3">
-          <div className="min-w-0"><strong className="text-xl">{current.title}</strong><span className="subtitle">{byline(current)}</span></div>
+          <div className="min-w-0"><strong className="text-xl">{current.title}</strong><span className="subtitle">{subtitle}</span></div>
           <Like track={current} />
         </div>
         {controls}

@@ -679,7 +679,10 @@ for (const [code, upstreamStatus, expectedStatus] of errorCases) {
                     /private-database|caller-jwt|sb_publishable|service-role|constraint/,
                 );
                 if (expectedStatus === 503)
-                    assert.match(error.message, /db:push/);
+                    assert.match(
+                        error.message,
+                        /db:media:setup.*db:review:setup/,
+                    );
                 return true;
             },
         );
