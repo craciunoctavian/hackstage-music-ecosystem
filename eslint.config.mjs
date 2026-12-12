@@ -8,6 +8,8 @@ export default defineConfig([
         ".next/**",
         "out/**",
         "generated/prisma/**",
+        ".venv-dna/**",
+        ".music-dna/**",
         "next-env.d.ts",
     ]),
 ]);

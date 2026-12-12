@@ -20,7 +20,42 @@ Open [localhost:3000](http://localhost:3000). No API keys or external services a
 3. Open a track’s options to like it or add it to a playlist. Demo likes and playlists stay in this browser.
 4. Choose Upload to preview audio privately in the current tab. The browser reads the file using a local object URL. Reloading clears uploaded tracks.
 
-The sample artist profiles, sample projects and catalog music metadata are demo data. The audio files are original synthesized instrumentals. Private review projects on `/projects` are separate, persisted records. Music DNA, Connect and Content Studio remain upcoming tools. Authentication, private cloud uploads and review workspaces require the backend setup below.
+The sample artist profiles, sample projects and catalog music metadata are demo data. The audio files are original synthesized instrumentals. Private review projects on `/projects` are separate, persisted records. Music DNA is available at `/music-dna`. Connect and Content Studio remain upcoming tools. Authentication, private cloud uploads and review workspaces require the backend setup below.
+
+## Music DNA
+
+Open `/music-dna` for browser analysis, or choose **Analyze in Music DNA** from a track menu. The browser decodes mono or stereo audio between 3 seconds and 10 minutes, up to 96 MiB. Dropped files and manual corrections live in this tab. The **PDF** button exports the current recording’s report locally.
+
+### Local dataset demo
+
+For the optional desktop launcher, place recordings directly under `dataset/`. Keep that directory outside `public/`. Files starting with `my_song` are songs and files starting with `Instr-` are beats. The rest are references. Change the role, tempo or key using **Edit**.
+
+Use Node 24 or newer. The optional preprocessing commands use a Python virtual environment. Run these once from the project root on macOS or Linux.
+
+```sh
+python3 -m venv .venv-dna
+.venv-dna/bin/python -m pip install -r scripts/requirements-dna.txt
+npm run dna:prepare
+npm run build
+npm run dna:local
+```
+
+Open [the local dataset](http://localhost:3037/music-dna?dataset=local). The server binds to loopback and checks the localhost origin for catalog requests. Keep this launcher private to your computer. The regular Next.js deployment has no catalog or stem endpoints.
+
+- `npm run dna:index` caches measurements from the same analyzer as the browser. It supports WAV, MP3, FLAC and Ogg. Changed files are detected by size and modification time. Use `npm run dna:index -- --force` to rebuild the index.
+- `npm run dna:stems` downloads the checksum-verified HTDemucs model on first use and runs inference on CPU. It writes full vocal and backing WAVs for original songs. Each reference gets a profile from its 15-second highest-energy excerpt. Beats are skipped. To separate a whole reference, run `npm run dna:stems -- "exact filename.mp3"`. The two stems share one gain to preserve balance.
+- `npm run dna:stems -- --repet` uses repeating patterns for a lighter offline foreground estimate. Center focus in the browser is an additional preview filter. Both can include instruments.
+- After adding files, rerun `npm run dna:prepare` and refresh the page. Uncached tracks still get browser analysis. Local measurements, model weights and derived files are under `.music-dna/`, excluded from Git and deployment along with the recordings and Python environment. Removing the source file from the directory hides it from the next catalog scan. Its derived files stay on disk until removed.
+
+### Reading results
+
+Use the waveform to select a passage. Search locally with Romanian or English phrases such as *voce gravă, flow rapid, ca RAVA* or *more space, 140 BPM*. The chips and search summary show which preferences the local parser recognized. A named reference uses audio from matching artist prefixes in the filenames. Open **How this scored** for each weighted contribution. **More like this** uses the chosen track as a new sound reference and **Hide** excludes it. These choices are scoped to this song and tab. **Reset preferences** clears both. Search requests in the assistant run locally and link to the matching recording. The three modes select distinct recordings in order. Scores describe musical fit. They do not predict an artist’s interest in collaborating.
+
+The analyzer estimates tempo, key, K-weighted gated loudness, fourfold interpolated true peak and stereo correlation. Vocal pitch is a median across periodic frames. Attack density counts changes in amplitude, which can include breaths and production effects. **Compare mixes** plays short excerpts and attenuates the louder mix according to integrated loudness. Check final masters with calibrated meters.
+
+### Optional AI
+
+Set `GEMINI_API_KEY` server-side and restart the local server. `DNA_MODEL` overrides the model name. The audio button asks before sending the selected song as a full mono recording, up to 440 seconds. The separate chat checkbox shares the question, recent turns and selected recording’s measurements and available AI interpretation. Local matching never needs a cloud request. To enable hosted inference, set `DNA_CLOUD_ENABLED=true` and configure authentication, the correct origin and provider spending limits. The in-memory throttle resets on restart and applies per process.
 
 ## Cloud database setup
 

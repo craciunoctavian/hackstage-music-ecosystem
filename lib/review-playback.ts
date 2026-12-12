@@ -1,7 +1,7 @@
 import type { Track } from "./music"
 import { comparisonPosition } from "./review"
 
-export type ReviewPlaybackOptions = { at?: number; preservePosition?: boolean; autoplay?: boolean }
+export type ReviewPlaybackOptions = { at?: number; preservePosition?: boolean; autoplay?: boolean; previewGain?: number }
 
 // Operates on the Hub's one audio element; decoding a waveform never plays a second stream.
 export function switchReviewAudio(

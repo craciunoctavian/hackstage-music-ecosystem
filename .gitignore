@@ -9,3 +9,8 @@ next-env.d.ts
 generated_images/
 .DS_Store
 .vercel/
+
+# Local-only recordings and generated stem previews
+/dataset/
+/.music-dna/
+/.venv-dna/

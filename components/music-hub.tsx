@@ -7,6 +7,7 @@ import { ReviewError, reviewRequest } from "@/lib/review-client"
 import { switchReviewAudio, type ReviewPlaybackOptions } from "@/lib/review-playback"
 import { useAccount } from "./account"
 import { HubContext, type Panel } from "./hub-context"
+import { DnaSession } from "./dna/session"
 import { Navigation } from "./navigation"
 import { Player } from "./player"
 import { Panels } from "./panels"
@@ -67,9 +68,12 @@ export function MusicHub({ children }: { children: ReactNode }) {
     }
   }, [accountId])
 
+  // Preview attenuation never raises the player's selected volume.
+  const output = useRef({ volume: 0.75, gain: 1 })
   const setOutput = useCallback((volume: number, muted: boolean) => {
     const el = audio.current!
-    el.volume = volume
+    output.current.volume = volume
+    el.volume = volume * output.current.gain
     el.muted = muted
   }, [])
 
@@ -101,6 +105,8 @@ export function MusicHub({ children }: { children: ReactNode }) {
   const reviewPlay = useCallback((track: Track, options: ReviewPlaybackOptions = {}) => {
     if (!audio.current) return
     pendingSource.current?.()
+    output.current.gain = Math.min(1, Math.max(0, options.previewGain ?? 1))
+    audio.current.volume = output.current.volume * output.current.gain
     currentTrack.current = track
     setCurrent(track)
     setQueue([track])
@@ -166,6 +172,8 @@ export function MusicHub({ children }: { children: ReactNode }) {
     pendingSource.current = null
     setError("")
     if (track !== currentTrack.current) {
+      output.current.gain = 1
+      el.volume = output.current.volume
       el.src = track.src
       currentTrack.current = track
       setCurrent(track)
@@ -199,7 +207,7 @@ export function MusicHub({ children }: { children: ReactNode }) {
 
   return <HubContext.Provider value={{ current, playing, play, audio, reviewPlay, stopReview, queue, recent, library, playlists, likes, like, open }}>
     <Navigation />
-    <main>{children}</main>
+    <main><DnaSession>{children}</DnaSession></main>
     <audio ref={audio} preload="metadata" src={tracks[0].src}
       onPlaying={() => {
         setPlaying(true)

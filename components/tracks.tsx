@@ -1,8 +1,9 @@
 "use client"
 
 import Image from "next/image"
+import Link from "next/link"
 import * as Menu from "@radix-ui/react-dropdown-menu"
-import { Ellipsis, Heart, ListPlus, Pause, Play, UserRound } from "lucide-react"
+import { Dna, Ellipsis, Heart, ListPlus, Pause, Play, UserRound } from "lucide-react"
 import { artists, byline, clock, type Track } from "@/lib/music"
 import { useHub } from "./hub-context"
 
@@ -36,6 +37,7 @@ function TrackMenu({ track }: { track: Track }) {
         <Menu.Content align="end" sideOffset={4} className="popup">
           <Menu.Item onSelect={() => like(track)}><Heart />{likes.includes(track.id) ? "Unlike" : "Like track"}</Menu.Item>
           <Menu.Item onSelect={() => open({ kind: "add", track })}><ListPlus />Add to playlist</Menu.Item>
+          {!track.reviewProjectId && <Menu.Item asChild><Link href={"/music-dna?track=" + encodeURIComponent(String(track.id))}><Dna />Analyze in Music DNA</Link></Menu.Item>}
           {track.credits.map(id => <Menu.Item key={id} onSelect={() => open({ kind: "artist", id })}>
             <UserRound />View {artists[id].name}
           </Menu.Item>)}

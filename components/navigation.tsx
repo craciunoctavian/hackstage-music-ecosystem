@@ -58,7 +58,7 @@ export function Navigation() {
     </div>
     <div className="nav-group">
       <h2>Creator tools</h2>
-      <span className="nav-item" title="Coming soon"><Dna />Music DNA <small>Soon</small></span>
+      <Link href="/music-dna" className="nav-item" aria-current={path === "/music-dna" ? "page" : undefined}><Dna />Music DNA</Link>
       <span className="nav-item" title="Coming soon"><Users />Connect</span>
       <span className="nav-item" title="Coming soon"><Clapperboard />Content Studio</span>
     </div>
