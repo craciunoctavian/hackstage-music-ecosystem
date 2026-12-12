@@ -870,6 +870,12 @@ revoke all on function
   public.hub_review_recommendation_status(uuid,text), public.hub_review_media(uuid)
   from public, anon, authenticated, service_role;
 
+-- The server calls device RPCs as service_role. Supabase grants it USAGE on
+-- public by default, but a recreated public schema (e.g. after a Prisma reset)
+-- loses that grant; setup-auth.sql restores it for authenticated only.
+-- USAGE only lets service_role resolve names; every table stays ungranted.
+grant usage on schema public to service_role;
+
 grant execute on function
   public.hub_plugin_pair_start(text,text,text), public.hub_plugin_pair_claim(text,text), public.hub_plugin_session(text),
   public.hub_plugin_prepare(text,jsonb), public.hub_plugin_grant(text,uuid), public.hub_plugin_completion(text,uuid),

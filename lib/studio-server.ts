@@ -17,6 +17,7 @@ export const serviceRpcs = new Set([
   "hub_plugin_recommendations",
   "hub_plugin_recommendation_status",
   "hub_plugin_cleanup_candidates",
+  "hub_plugin_assistant_use",
 ])
 
 export const accountRpcs = new Set([

@@ -117,10 +117,12 @@ select pg_temp.plugin_assert(not exists (select 1 from pg_proc p join pg_namespa
       or exists (select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee=0 and a.privilege_type='EXECUTE'))), 'all new functions hardened and denied to PUBLIC/anon');
 select pg_temp.plugin_assert((select count(*)=10 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where n.nspname='public' and p.proname like 'hub\_plugin\_%' escape '\'
+    and p.proname <> 'hub_plugin_assistant_use' -- added by the optional setup-plugin-assistant.sql
     and has_function_privilege('service_role',p.oid,'EXECUTE') and not has_function_privilege('authenticated',p.oid,'EXECUTE')), 'exactly ten service-only device RPCs');
 select pg_temp.plugin_assert(not exists (select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where n.nspname='public' and p.proname like '\_hub\_plugin\_%' escape '\'
     and (has_function_privilege('service_role',p.oid,'EXECUTE') or has_function_privilege('authenticated',p.oid,'EXECUTE'))), 'internal helpers not callable');
+select pg_temp.plugin_assert(has_schema_privilege('service_role','public','USAGE'),'server role can reach the plugin RPCs');
 select pg_temp.plugin_assert((select not public and file_size_limit=209715200 and allowed_mime_types @> array['audio/wav'] from storage.buckets where id='hub-plugin-uploads'), 'private WAV-only plugin bucket');
 select pg_temp.plugin_assert(not exists (select 1 from pg_policies where schemaname='storage' and (qual like '%hub-plugin-uploads%' or with_check like '%hub-plugin-uploads%')), 'no Storage policy opens the plugin bucket');
 

@@ -44,6 +44,10 @@ test("device RPCs go to service_role only and account RPCs to authenticated only
     }
 });
 
+test("service_role can reach the public schema even after a schema reset", () => {
+    assert.match(code, /grant usage on schema public to service_role;/);
+});
+
 test("the plugin bucket is private, WAV-only and has no Storage policies", () => {
     assert.match(code, /'hub-plugin-uploads', 'hub-plugin-uploads', false, 209715200/);
     assert.match(code, /array\['audio\/wav', 'audio\/x-wav', 'audio\/wave', 'audio\/vnd\.wave'\]/);

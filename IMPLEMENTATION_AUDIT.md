@@ -219,6 +219,7 @@ The successful production build lists only these pages: `/`, `/explore`, `/libra
 | Renders, teams, orders, licenses                                          | Missing.                                                                                                      |
 | Analysis create/status and authenticated DNA results callback             | Missing.                                                                                                      |
 | Plugin pairing, scoped upload preparation/completion, device revocation   | Implemented: setup-plugin.sql, /api/plugin/*, /plugin page. Verified locally, not yet on hosted Supabase.     |
+| Plugin voice assistant (descriptions → chain changes)                      | Implemented: setup-plugin-assistant.sql, /api/plugin/assistant (text + chain only, per-owner limits). Mocked AI in tests; needs ANTHROPIC_API_KEY. |
 
 The PDF treats new route names as proposals; this finding is about absent capabilities, not insistence on a particular URL spelling. Existing error handling sanitizes upstream failures and hides unavailable audio with 404. Conflict/validation behavior for the new resources cannot be assessed because those resources do not exist.
 

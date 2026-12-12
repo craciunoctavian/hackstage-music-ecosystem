@@ -114,6 +114,17 @@ Connecting an engineer to an artist uses the existing tools: they meet through C
 
 `npm test` includes `tests/plugin-api.test.mjs` (real routes with mocked Supabase: hashing, signing, tamper and non-WAV rejection, idempotency, permission mapping, credential non-disclosure) and `tests/setup-plugin.test.mjs` (static SQL checks). Run `psql -X -v ON_ERROR_STOP=1 -f tests/plugin-rls.sql` **only against a disposable local Supabase-shaped database** after all four setups. It rolls back. A local PostgreSQL 16 run with Auth/Storage stand-ins passed 184 plugin assertions, with review (172), connect (179) and auth (73) still passing. The plugin repository's end-to-end test drove this app's production build against that database: pair, send, play, recommend, audition, apply, revoke. It passed. Hosted Supabase Storage and a real DAW still need checking on your deployment.
 
+### Voice assistant (optional)
+
+Artists can talk to the plugin: they hold **Talk** and speak into the mic on their vocal track. Speech recognition (Whisper) runs on their computer, and the recording never leaves it. Simple commands such as "more reverb", "turn off the de-esser", "less harsh", "delay on dotted eighth notes" or "undo" work offline. When the plugin is connected, anything else ("make it darker and more intimate, like a late-night ballad") goes to `POST /api/plugin/assistant` as **text** with the current chain. The server asks an AI model for chain changes, checks every change against the plugin's parameter catalog (`lib/studio-params.ts`, generated from the plugin), and returns them with a short reply that the plugin speaks. The plugin validates the changes again before applying them, and the artist can undo any change.
+
+To turn it on:
+
+1. Run the additive setup after `db:plugin:setup`: `npm run db:plugin:assistant:setup`. It adds a usage table (RLS, no grants) and one service-only RPC that checks the device and enforces fair use: 40 requests per hour and 200 per 24 hours per owner, across their devices.
+2. Set server-only `ANTHROPIC_API_KEY`. Optional: `ANTHROPIC_MODEL` (default `claude-haiku-5-5`).
+
+Without these, the route answers 503 with a plain message and the plugin keeps working offline. The AI provider receives only the artist's words and chain settings, never device tokens or account details. Tests: `tests/plugin-assistant.test.mjs` (route with mocked Supabase and AI: validation, clamping, limits, provider failures, no credential leaks) and `tests/plugin-assistant-rls.sql` (27 assertions: limits per owner across devices, daily window, cleanup, revoked devices, no browser access).
+
 ## Checks
 
 ```sh
