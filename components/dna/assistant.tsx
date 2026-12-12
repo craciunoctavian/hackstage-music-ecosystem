@@ -120,7 +120,7 @@ export function Assistant({ song, part, matches, search, listen, jump, save }: P
           truePeakAt: d.meters.truePeakAt,
           loudest3sAt: d.meters.shortAt,
           separationMethod: song.method,
-          estimatedStem: song.voice ? { ...song.voice, curves: undefined } : undefined,
+          estimatedStem: song.voice ? { ...song.voice, curves: undefined, detail: { ...song.voice.detail, windows: undefined } } : undefined,
           preview: d.preview,
           section: part,
           summary: d.summary,
@@ -158,7 +158,7 @@ export function Assistant({ song, part, matches, search, listen, jump, save }: P
     if (!t.signal.aborted) setTurns((old) => [...old.slice(-11), answer])
   }
   return (
-    <div className="dn-box dn-assistant">
+    <div className="dn-box dn-assistant" id="dn-assistant">
       <div className="dn-row">
         <h2>
           <Sparkles />
@@ -172,7 +172,7 @@ export function Assistant({ song, part, matches, search, listen, jump, save }: P
           : "Local guide · Ask about tempo, peaks, bass, matches or a 15-second cut in Romanian or English."}
       </p>
       <div className="dn-actions">
-        {["Cum e basul aici?", "Cum e vocea?", "Caut un flow rapid", "Find a preview", "Check my mix"].map(
+        {["Cum e basul aici?", "Cum e vocea?", "Caut un flow rapid", "Caut un artist pentru refren", "Find a preview", "Check my mix"].map(
           (q) => (
             <button key={q} className="dn-chip" disabled={!!busy} onClick={() => ask(q)}>
               {q}
@@ -253,7 +253,7 @@ export function Assistant({ song, part, matches, search, listen, jump, save }: P
             </button>
           ) : !confirm ? (
             <button className="dn-link" disabled={!!busy} onClick={() => setConfirm(true)}>
-              Analyze vocals, mood & themes with Gemini…
+              Analyze vocals, lyrics & emotion with Gemini…
             </button>
           ) : (
             <div>

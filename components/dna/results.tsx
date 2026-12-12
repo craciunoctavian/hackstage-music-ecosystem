@@ -22,7 +22,10 @@ import { type Track } from "@/lib/music"
 import {
   comparisonGains,
   clip,
-  advice,
+  studioNotes,
+  featureMatches,
+  featureRequest,
+  type FeatureGoal,
   fmt,
   db,
   pct,
@@ -36,6 +39,7 @@ import { useHub } from "../hub-context"
 import { PlayIcon } from "../tracks"
 import { type Entry, useDna } from "./session"
 import { Fingerprint, Wave, StemBalance } from "./visuals"
+import { Delivery, Features, Lyrics } from "./lab"
 import { Assistant } from "./assistant"
 
 const bandNames = [
@@ -62,6 +66,17 @@ export function Results({
   const [time, setTime] = useState(0)
   const [edit, setEdit] = useState(false)
   const [query, setQuery] = useState("")
+  const [features, setFeatures] = useState(false)
+  const [goal, setGoal] = useState<FeatureGoal>("Verse")
+  function updateSearch(value: string) {
+    setQuery(value)
+    const request = featureRequest(value)
+    if (request) {
+      setFeatures(true)
+      setGoal(request)
+    }
+    return request
+  }
   const [filter, setFilter] = useState("Auto")
   const [compare, setCompare] = useState("")
   const [normalize, setNormalize] = useState(true)
@@ -76,10 +91,10 @@ export function Results({
   const other = useMemo(() => entries.filter((e) => e.track.src !== track.src), [entries, track.src])
   const pool = useMemo(() => {
     if (filter !== "Auto") return other.filter((e) => filter === "All" || e.role === filter)
-    if (song.role === "Demo") return other.filter((e) => e.role === "Demo")
     const refs = other.filter((e) => e.role === "Reference")
-    return refs.length ? refs : other.filter((e) => e.role !== "Demo")
-  }, [other, filter, song.role])
+    const real = other.filter((e) => e.role !== "Demo")
+    return refs.length ? refs : real.length ? real : other
+  }, [other, filter])
   const matches = useMemo(() => matchTracks(song, pool, part, query), [song, pool, part, query])
   const intent = parseIntent(query, pool)
   const readyVocals = pool.filter((x) => x.method === "Demucs" && x.voice).length
@@ -90,6 +105,7 @@ export function Results({
   const { integrated, short, shortAt, truePeak, truePeakAt } = d.meters
   const loudest = short[shortAt]
   const compareItem = other.find((e) => e.track.src === compare)
+  const notes = useMemo(() => studioNotes(song, part, compareItem), [song, part, compareItem])
   const referenceLevel = compareItem?.dna.meters.integrated ?? null
   const canNormalize = integrated !== null && referenceLevel !== null
   const gains = normalize ? comparisonGains(integrated, referenceLevel) : [1, 1]
@@ -126,6 +142,11 @@ export function Results({
     limit.current = end && end < t.duration - 0.1 ? { src: t.src, end } : null
     if (t.src === track.src) setTime(at)
     reviewPlay(t, { at, autoplay: true, previewGain })
+  }
+  function compareTo(item: Entry, at: number) {
+    setReferenceTime(at)
+    setCompare(item.track.src)
+    document.getElementById("dn-compare")?.scrollIntoView({ block: "center", behavior: "smooth" })
   }
   function passage(span: Span) {
     setSelected(span)
@@ -186,7 +207,7 @@ export function Results({
       </button>
       <div className="dn-hero">
         <div className="dn-top">
-          <Fingerprint dna={d} part={part} time={time} seek={seek} />
+          <Fingerprint dna={d} flow={demucs ? v?.detail?.windows : undefined} part={part} time={time} seek={seek} />
           <div className="dn-summary">
             <div className="dn-row">
               <div className="dn-kicker">
@@ -354,10 +375,15 @@ export function Results({
         )}
       </div>
 
-      <div className="dn-row dn-section">
+      <div className="dn-jumps">
+        {[[ "dn-matches", "Matches" ], ["dn-voice", "Vocal profile"], ["dn-lyrics","Lyrics & emotion"], ["dn-notes","Mix notes"]].map(([id,label])=>
+          (id !== "dn-voice" || v || d.channels===2 || song.stems) &&
+          <button key={id} onClick={()=>document.getElementById(id)?.scrollIntoView({block:"start"})}>{label}<ChevronRight/></button>)}
+      </div>
+      <div id="dn-matches" className="dn-row dn-section">
         <h2>
           <Disc3 />
-          Sound matches
+          {features ? "Artist compatibility" : "Sound matches"}
         </h2>
         <select
           className="dn-choice"
@@ -372,6 +398,10 @@ export function Results({
           ))}
         </select>
       </div>
+      <div className="dn-modes">
+        <button aria-pressed={!features} onClick={()=>setFeatures(false)}>Recordings</button>
+        <button aria-pressed={features} onClick={()=>setFeatures(true)}>Find a feature</button>
+      </div>
       <div className="dn-brief">
         <label className="dn-find">
           <Search />
@@ -380,7 +410,7 @@ export function Results({
             maxLength={600}
             placeholder="Caut o voce mai gravă, flow rapid…"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => updateSearch(e.target.value)}
           />
           {query && (
             <button aria-label="Clear search" onClick={() => setQuery("")}>
@@ -417,7 +447,7 @@ export function Results({
         )}
         <small aria-live="polite">
           {selected ? range(selected) : "Full song"} · {pool.length} recordings ·{" "}
-          {intent.labels.length
+          {intent.title ? "Title or artist · " + intent.title + (intent.labels.length ? " · " + intent.labels.join(" + ") : "") : intent.labels.length
             ? intent.labels.join(" + ")
             : query
               ? "No recognized filters. Showing sound matches."
@@ -435,6 +465,9 @@ export function Results({
             </small>
           )}
       </div>
+      {features ? <Features goal={goal} setGoal={setGoal} song={song} pool={pool} part={part} query={query}
+        playing={playing ? current.src : ""} compare={compareTo}
+        play={(item,at)=>toggle(item.track,at,Math.min(item.dna.duration,at+10))}/> :
       <div className="dn-cards">
         {matches.map((m) => (
           <div className="dn-box dn-card" key={m.mode}>
@@ -485,11 +518,7 @@ export function Results({
             <button
               type="button"
               className="dn-link"
-              onClick={() => {
-                setReferenceTime(m.at)
-                setCompare(m.item.track.src)
-                document.getElementById("dn-compare")?.scrollIntoView({ block: "center", behavior: "smooth" })
-              }}
+              onClick={() => compareTo(m.item, m.at)}
             >
               Compare mixes
             </button>
@@ -528,7 +557,7 @@ export function Results({
               : "Add a recording, reset your preferences or change the reference pool."}
           </div>
         )}
-      </div>
+      </div>}
       <div className="dn-columns">
         <div className="dn-stack">
           <div className="dn-box">
@@ -614,11 +643,12 @@ export function Results({
             <small>Average spectral energy share · 30 Hz and above</small>
           </div>
           <div className="dn-box">
-            <h2>
+            <h2 id="dn-notes">
               <SlidersHorizontal />
               Mix notes
             </h2>
-            {advice(d).map((n) => (
+            <p>{selected ? range(selected) : "Full song"} · {compareItem ? "Compared with " + compareItem.track.title : "Choose a reference in Compare recordings to tailor the low-end check."}</p>
+            {notes.map((n) => (
               <div className="dn-note" key={n.title}>
                 <button className="dn-link" onClick={() => passage(clip(d, n.at - 2, 8))}>
                   <Play />
@@ -635,20 +665,25 @@ export function Results({
             part={part}
             matches={matches}
             search={(q) => {
-              setQuery(q)
+              const request = updateSearch(q)
+              if (request) {
+                return featureMatches(song, pool, part, q, request).map(({ example, score }) => ({
+                  ...example, score,
+                }))
+              }
+              setFeatures(false)
               return matchTracks(song, pool, part, q)
             }}
             listen={(m) => toggle(m.item.track, m.at, Math.min(m.at + 10, m.item.dna.duration))}
             jump={(t) => passage(clip(d, t))}
             save={(reading) => patch({ reading })}
           />
+          <Lyrics song={song} play={passage} />
           {song.reading && (
             <div className="dn-box">
               <h2>AI interpretation</h2>
-              <p>{[...song.reading.genres, ...song.reading.moods].join(" · ")}</p>
+              <p>{song.reading.genres.join(" · ")}</p>
               <p>{song.reading.vocal}</p>
-              <p>{song.reading.theme}</p>
-              <small>{song.reading.topics?.join(" · ")}</small>
               <p>{song.reading.production}</p>
               <div className="dn-actions">
                 {song.reading.sections.map((s, i) => (
@@ -661,7 +696,7 @@ export function Results({
           )}
           {(d.channels === 2 || song.stems || v) && (
             <div className="dn-box">
-              <h2>
+              <h2 id="dn-voice">
                 {demucs ? "Vocal profile" : song.method === "REPET" ? "Foreground profile" : "Center focus"}
               </h2>
               <p>
@@ -681,6 +716,7 @@ export function Results({
                   <div className="dn-kicker">
                     {range(v)} · {v.end - v.start < d.duration - 1 ? "Excerpt" : "Full recording"}
                   </div>
+                  {demucs && <Delivery song={song} part={part} play={passage}/>}
                   <div className="dn-engineering">
                     <div>
                       <small>Median pitch</small>
@@ -877,6 +913,7 @@ export function Results({
             setSelected(null)
             setQuery("")
             setFilter("Auto")
+            setFeatures(false)
             seek(0)
             setSelected(null)
           }}

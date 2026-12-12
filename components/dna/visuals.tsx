@@ -1,6 +1,17 @@
 import type { Dna, Span } from "@/lib/dna/signal"
-import { clamp, fmt } from "@/lib/dna/insights"
-import { useEffect, useRef } from "react"
+import { clamp, fmt, pct, type VocalWindow } from "@/lib/dna/insights"
+import { useEffect, useRef, useState } from "react"
+
+type Layer = "Energy" | "Bass" | "Flow"
+
+function sample(d:Dna, t:number, layer:Layer, flow?:VocalWindow[]) {
+  const section = d.slices[Math.min(d.slices.length - 1, Math.floor(t/5))]
+  const rms = d.energy[Math.min(d.energy.length-1, Math.floor(t*d.energy.length/d.duration))]
+  const window = layer === "Flow" ? flow?.find(w=>w.start<=t && t<w.end) : undefined
+  if (layer === "Flow") return {v: (window?.attacks ?? 0)/6, text: window ? window.attacks.toFixed(1)+" /s" : "No data"}
+  if (layer === "Bass") return {v: section.bass, text:pct(section.bass)}
+  return {v: clamp((rms-d.rms+13)/20), text: Math.round(rms)+" dBFS"}
+}
 
 export function drawRing(
   c: CanvasRenderingContext2D,
@@ -9,7 +20,9 @@ export function drawRing(
   y: number,
   r: number,
   part?: Span,
-  position = 0
+  position = 0,
+  layer: Layer = "Energy",
+  flow?: VocalWindow[]
 ) {
   c.save()
   c.translate(x, y)
@@ -39,9 +52,11 @@ export function drawRing(
     const selected = part && part.end - part.start < d.duration && t >= part.start && t <= part.end
     const color = selected
       ? "#65fad5"
+      : layer === "Flow" ? (i%2 ? "#68e5c4" : "#b4f8e6")
+      : layer === "Bass" ? (i%2 ? "#efa37d" : "#ffcf9c")
       : "hsl(" + Math.round(275 - 67 * s.bass + 150 * s.air) + ", 90%, " + (i % 2 ? 70 : 78) + "%)"
     if (i % 5 === 0) ray(112, i % 15 === 0 ? 118 : 114, "#c0aaff88")
-    const v = clamp((d.energy[i] - d.rms + 13) / 20)
+    const v = clamp(sample(d, t, layer, flow).v)
     ray(66, 69 + 40 * v, color, 1.56)
     ray(54, 55 + 9 * s.bass, "#b094ff", 1.3)
     c.rotate(step)
@@ -57,39 +72,56 @@ export function drawRing(
 
 export function Fingerprint({
   dna,
+  flow,
   part,
   time,
   seek,
 }: {
   dna: Dna
+  flow?: VocalWindow[]
   part: Span
   time: number
   seek: (s: number) => void
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const [layer, setLayer] = useState<Layer>("Energy")
+  const [hover,setHover] = useState<number|null>(null)
+  const at = hover ?? time
+  const value = sample(dna,at,layer,flow)
+  function point(e: React.MouseEvent<HTMLCanvasElement>) {
+    const { left, top, width, height } = e.currentTarget.getBoundingClientRect()
+    const angle = Math.atan2(e.clientX - left - width/2, top + height/2 - e.clientY)
+    return (((angle + 2*Math.PI) % (2*Math.PI)) / (2*Math.PI)) * dna.duration
+  }
   useEffect(() => {
     const c = ref.current?.getContext("2d")
     if (!c) return
     c.clearRect(0, 0, 640, 640)
-    drawRing(c, dna, 320, 320, 308, part, time)
-  }, [dna, part, time])
+    drawRing(c, dna, 320, 320, 308, part, at, layer, flow)
+  }, [dna, part, at, layer, flow])
   return (
-    <div className="dn-orbit">
-      <canvas
-        width="640"
-        height="640"
-        ref={ref}
-        aria-label="Energy clockwise from the start. Inner ring shows bass share."
-        role="img"
-        onClick={(e) => {
-          const { left, top, width, height } = e.currentTarget.getBoundingClientRect()
-          const a = Math.atan2(e.clientX - left - width / 2, top + height / 2 - e.clientY)
-          seek((((a + 2 * Math.PI) % (Math.PI * 2)) / (2 * Math.PI)) * dna.duration)
-        }}
-      />
-      <div>
-        <b>{dna.tempo ?? "—"}</b>
-        <span>BPM</span>
+    <div className="dn-instrument">
+      <div className="dn-orbit">
+        <canvas width="640" height="640" ref={ref}
+          aria-label={layer + " clockwise. Use arrow keys to select a passage."}
+          role="slider" tabIndex={0} aria-valuemin={0} aria-valuemax={dna.duration}
+          aria-valuenow={Math.min(at,dna.duration)} aria-valuetext={fmt(at)+" · "+value.text}
+          onMouseMove={e=>setHover(point(e))} onMouseLeave={()=>setHover(null)}
+          onClick={e=>{setHover(null);seek(point(e))}}
+          onKeyDown={e=>{
+            const to = ({ArrowRight:time+5,ArrowLeft:time-5,ArrowUp:time+5,ArrowDown:time-5,Home:0,End:dna.duration} as Record<string,number>)[e.key]
+            if (typeof to === "number") {e.preventDefault();setHover(null);seek(to)}
+          }}/>
+        <div>
+          <b className={hover!==null || layer!=="Energy"?"dn-reading":""}>
+            {hover!==null || layer!=="Energy" ? value.text : (dna.tempo ?? "—")}
+          </b>
+          <span>{hover!==null || layer!=="Energy" ? fmt(at) : "BPM"}</span>
+        </div>
+      </div>
+      <div className="dn-modes dn-layers">
+        {(["Energy","Bass","Flow"] as const).map(x=>x==="Flow" && !flow?.length ? null :
+          <button key={x} aria-pressed={x===layer} onClick={()=>setLayer(x)}>{x}</button>)}
       </div>
     </div>
   )

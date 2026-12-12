@@ -26,6 +26,20 @@ class AudioChecks(unittest.TestCase):
         self.assertGreaterEqual(result["upperAt"], 12)
         self.assertLess(result["upperAt"], 16)
 
+    def test_flow_windows_preserve_offset_and_measure_timbre(self):
+        t = np.arange(sr * 10) / sr
+        pulses = np.where(t < 5, t % 1, t % 0.25)
+        wave = np.sin(2 * np.pi * 200 * t) + 0.4 * np.sin(2 * np.pi * 2400 * t)
+        mono = 0.2 * wave * (0.25 + 0.75 * (pulses < 0.12))
+        x = np.repeat(mono[:, None], 2, axis=1).astype("float32")
+        detail = api["voice_features"](x * 1.5, x, 20)["detail"]
+        first, second = detail["windows"]
+        self.assertEqual((first["start"], first["end"], second["end"]), (20, 25, 30))
+        self.assertGreater(second["attacks"], first["attacks"] + 2)
+        self.assertGreater(detail["dynamics"], 9)
+        self.assertAlmostEqual(detail["centroid"], 503, delta=30)
+        self.assertAlmostEqual(detail["presence"], 0.138, delta=0.02)
+
     def test_curve_keeps_last_partial_second(self):
         track = np.ones((2 * sr + 1, 2), dtype="float32")
         track[sr:2 * sr] = 0.5

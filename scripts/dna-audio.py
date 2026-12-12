@@ -82,7 +82,29 @@ def voice_features(mix, voice, offset):
     at = int(np.argmax(np.where(usable, hiss/np.maximum(body, 1e-10), 0)))
     low, center, high = np.percentile(pitches, [10, 50, 90])
     backing = mix - voice
-    return dict(start=offset, end=round(offset + len(mix) / RATE, 3),
+    # Compare half-second spectra only where the stem has significant energy.
+    if not usable.any() or not active.any():
+        return None
+    timbre = bins[usable, 75:5000].sum(axis=0)
+    timbre /= max(float(timbre.sum()), 1e-10)
+    db = 10 * np.log10(np.maximum(energy[active], 1e-10))
+    # Keep absolute timestamps even on a short reference excerpt.
+    times = np.asarray(events) / 50
+    windows = []
+    for second in range(0, len(mono) // RATE, 5):
+        end = min(second+5, len(mono)/RATE)
+        if end - second < 1:
+            break
+        segment = slice(second*50, round(end*50))
+        density = np.count_nonzero((times >= second) & (times < end)) / (end-second)
+        windows.append(dict(start=offset+second, end=round(offset+end, 3),
+                            attacks=round(float(density), 2),
+                            activity=round(float(active[segment].mean()), 3)))
+    detail = dict(centroid=round(float(timbre @ (np.arange(75, 5000)*2))),
+                  presence=round(float(timbre[925:2425].sum()), 4),
+                  dynamics=round(float(np.percentile(db, 90)-np.percentile(db, 10)), 1),
+                  windows=windows)
+    return dict(detail=detail, start=offset, end=round(offset + len(mix) / RATE, 3),
                 hz=round(float(center)), low=round(float(low)), high=round(float(high)),
                 span=round(float(12 * np.log2(high/low)), 1),
                 attacks=round(len(events)/(len(mix)/RATE), 2),
@@ -216,7 +238,23 @@ def prepare(separate, path, full):
             return
         if all(old.get(k)==v for k,v in stamp.items()) and (not full or
             (old.get("full") and all((dest/k).exists() for k in ("vocals.wav", "backing.wav")))):
-            return
+            if old.get("detailVersion") == 1:
+                return
+            if old.get("full"):
+                # Upgrade cached full-length stems without re-encoding the WAVs.
+                vocal, sr = sf.read(dest/"vocals.wav", dtype="float32", always_2d=True)
+                bed, other_sr = sf.read(dest/"backing.wav", dtype="float32", always_2d=True)
+                if sr == other_sr == RATE and vocal.shape == bed.shape:
+                    details = voice_features(vocal+bed, vocal, 0)
+                    if details is not None:
+                        details["curves"] = [stem_envelope(vocal), stem_envelope(bed)]
+                        old.update(voice=details, detailVersion=1)
+                        tmp = dest/"profile.new"
+                        tmp.write_text(json.dumps(old, allow_nan=False))
+                        tmp.replace(profile)
+                        print("Upgraded", path.name, flush=True)
+                        return
+                raise ValueError("Check existing stems before rebuilding")
     mix = decode(path.name)
     if mix.shape[1] == 1:
         mix = np.repeat(mix, 2, axis=1)
@@ -247,7 +285,7 @@ def prepare(separate, path, full):
                 out = Path(tmp)/name
                 sf.write(out, samples/scale, RATE, subtype="PCM_16")
                 out.replace(dest/name)
-        result = dict(**stamp, full=full, voice=info)
+        result = dict(**stamp, full=full, voice=info, detailVersion=1)
         temp = Path(tmp)/"profile.json"
         temp.write_text(json.dumps(result, allow_nan=False))
         temp.replace(profile)

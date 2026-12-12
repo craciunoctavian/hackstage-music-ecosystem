@@ -209,13 +209,82 @@ test("periodic tones with identical samples every 64 frames remain distinct", ()
 })
 
 test("the assistant distinguishes search from questions about the selected song", async () => {
-  const { parseIntent, isReferenceQuestion } = await import("../lib/dna/insights.ts")
+  const { parseIntent, isReferenceQuestion, featureRequest } = await import("../lib/dna/insights.ts")
   const q =
     "Caut un artist cu voce mai gravă, flow agresiv și energie similară cu RAVA, pentru al doilea verse."
   assert.equal(isReferenceQuestion(q), true)
   assert.equal(isReferenceQuestion("Caut un clip de 15 secunde"), false)
   assert.equal(isReferenceQuestion("Cum e vocea?"), false)
   assert.equal(isReferenceQuestion("Find a preview"), false)
+  assert.equal(featureRequest("Unde e refrenul?"), null)
+  assert.equal(featureRequest("Caut un artist pentru refren"), "Hook")
+  assert.equal(featureRequest("Find a guest with a different voice"), "Contrast")
+  assert.equal(featureRequest(q), "Verse")
+  assert.equal(isReferenceQuestion("Caut o voce pentru refren"), true)
   const anchor = { track: { title: "RAVA - Song" } }
   assert.deepEqual(parseIntent(q, [anchor]).anchors, [anchor])
+})
+
+test("Romanian lyric cues respect diacritics, negation, repeats and line order", async () => {
+  const { lyricReading } = await import("../lib/dna/lyrics.ts")
+  const reading = lyricReading("Mi-e dor de tine\nMi-e dor de tine!\nNu sunt trist\nCâștig și urc în vârf")
+  assert.equal(reading.repeated, 1)
+  assert.equal(reading.mixed, 1)
+  assert.deepEqual(reading.groups.map(g => g.emotion), ["Dor", "Încredere"])
+  assert.deepEqual(reading.arc.map(a => a.mood), ["Dor", "Dor", "Încredere"])
+  assert.deepEqual(lyricReading("castig si urc in varf").groups, [reading.groups[1]])
+  assert.deepEqual(lyricReading("...").arc, [])
+})
+
+test("audio interpretation only offers seekable emotional passages with evidence", () => {
+  const cue = { start: 5, end: 9, mood: "dor", evidence: "voce în surdină" }
+  const arc = [cue, { ...cue, start: 0, end: 4 }, { ...cue, end: 11 },
+    { ...cue, start: -1 }, { ...cue, start: 9 }, { ...cue, evidence: "" }, null]
+  const reading = readAnalysis({ language: "Română", arc, emotion: "Tensiune" }, 10)
+  assert.equal(reading.emotion, "Tensiune")
+  assert.deepEqual(reading.arc, [arc[1], cue])
+})
+
+test("features group credits, change with the guest role and honor hidden references", async () => {
+  const { featureMatches, artistCredit } = await import("../lib/dna/insights.ts")
+  const dna = analyze(tone(220, 10), undefined, sr)
+  const ref = (title, attacks = 3, span = 3, hz = 150) => ({
+    track: { title }, role: "Reference", method: "Demucs", dna: { ...dna, fingerprint: title },
+    voice: { hz, attacks, span, start: 0, end: 10 }
+  })
+  const me = ref("Lead - Home")
+  const pool = [
+    ref("Alpha - Day"), ref("ALPHA - Night"), ref("Beta - Sky", 5, 16, 200),
+    ref("Lead - Away"), ref("Gamma x Delta - Song"), ref("Echo - Song ft. Guest"),
+    { ...ref("No - Stem"), voice: undefined }, { ...ref("Weak - Stem"), method: "REPET" },
+    { ...ref("Other - Beat"), role: "Beat" }, ref("Hidden - Track"), ref("Like - Track")
+  ]
+  me.preferences = { skip: ["Hidden - Track"], like: "Like - Track" }
+  const rank = goal => featureMatches(me, pool, dna.summary, "", goal)
+  assert.equal(artistCredit("@unlabeled"), null)
+  assert.deepEqual(rank("Verse").map(x => x.count), [2, 1])
+  assert.equal(rank("Hook")[0].artist, "Beta")
+  assert.equal(rank("Contrast")[0].artist, "Beta")
+})
+
+test("engineering notes use the selected phrase and reference, with safe seek points", async () => {
+  const { studioNotes, vocalSummary } = await import("../lib/dna/insights.ts")
+  const dna = analyze(tone(220, 10), undefined, sr)
+  const windows = [
+    { start: 0, end: 5, attacks: 2, activity: 0.6 },
+    { start: 5, end: 10, attacks: 5, activity: 0.8 }
+  ]
+  const voice = { start: 0, end: 10, upperAt: 7, upper: 0.3, span: 13,
+    detail: { dynamics: 15, centroid: 1900, presence: 0.2, windows } }
+  const song = { dna, voice, method: "Demucs" }
+  assert.equal(vocalSummary(voice).busiest.start, 5)
+  assert.equal(localReply("Cum e flow-ul?", dna, dna.summary, [], song).at, 5)
+  assert.match(localReply("Ce timbru am?", dna, dna.summary, [], song).text, /1900 Hz/)
+  const notes = studioNotes(song, { ...dna.summary, start: 1, end: 5 }, { track: { title: "Test mix" }, dna })
+  assert.ok(notes.every(n => n.at >= 0 && n.at < dna.duration))
+  assert.equal(notes.find(n => n.title === "Vocal delivery").at, 1)
+  assert.match(notes.find(n => n.title === "Reference balance").text, /Test mix/)
+  assert.ok(!notes.some(n => n.title === "Brightest consonants"))
+  assert.equal(studioNotes(song).find(n => n.title === "Brightest consonants").at, 7)
+  assert.ok(!studioNotes({ ...song, method: "REPET" }).some(n => n.title === "Vocal delivery"))
 })

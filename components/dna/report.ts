@@ -1,4 +1,4 @@
-import { advice, pct, fmt, range, type Recording, type Match } from "@/lib/dna/insights"
+import { studioNotes, pct, fmt, range, type Recording, type Match } from "@/lib/dna/insights"
 import { drawRing } from "./visuals"
 
 // A self-contained, one-page PDF. Embed the rendered page to preserve local fonts and Romanian glyphs.
@@ -126,7 +126,7 @@ export async function exportDna(song: Recording, matches: Match[]) {
     muted
   )
   text("Listening notes", 36, 431, 16, ink, 700)
-  advice(d).forEach((a, j) => {
+  studioNotes(song).slice(0, 3).forEach((a, j) => {
     text(fmt(a.at) + "     " + a.title, 36, 455 + j * 58, 10, purple, 700)
     para(a.text, 471 + j * 58, 2)
   })

@@ -1,7 +1,18 @@
 import type { Dna, Slice, Span } from "./signal"
 import type { Track } from "../music"
 
+export type VocalWindow = Span & { attacks: number; activity: number }
+export type VocalDetail = {
+  centroid: number
+  presence: number
+  dynamics: number
+  windows: VocalWindow[]
+}
 export type Reading = {
+  language?: string
+  lyrics?: string
+  emotion?: string
+  arc?: (Span & { mood: string; evidence: string })[]
   genres: string[]
   moods: string[]
   vocal: string
@@ -24,6 +35,7 @@ export type Recording = {
     level: number
     upper: number
     upperAt: number
+    detail?: VocalDetail
     curves?: [number[], number[]]
   }
   method?: "REPET" | "Demucs"
@@ -207,7 +219,7 @@ function overlap(a: string[], b: string[]) {
   return [...x].filter((t) => y.has(t)).length / Math.min(x.size, y.size)
 }
 
-export function matchTracks(source: Recording, pool: Recording[], part: Slice, query = ""): Match[] {
+function rankings(source: Recording, pool: Recording[], part: Slice, query: string, features = false) {
   const intent = parseIntent(query, pool)
   const favorite = pool.find((x) => x.dna.fingerprint === source.preferences?.like)
   const seen = new Set([
@@ -222,12 +234,9 @@ export function matchTracks(source: Recording, pool: Recording[], part: Slice, q
     seen.add(x.dna.fingerprint)
     return true
   })
-  const chosen = new Set<string>()
-  const results: Match[] = []
-  for (const mode of modes) {
+  return (features ? modes.slice(0, 1) : modes).map((mode) => {
     const choices: Match[] = []
     for (const item of candidates) {
-      if (chosen.has(item.dna.fingerprint)) continue
       const d = item.dna,
         beat = rhythm(source.dna.tempo, d.tempo)
       const a = source.voice,
@@ -252,7 +261,7 @@ export function matchTracks(source: Recording, pool: Recording[], part: Slice, q
         const localVoice =
           v && Math.min(b.end, v.end) - Math.max(b.start, v.start) >= Math.min(3, b.end - b.start) ? v : null
         // Use the excerpt that actually supplied the vocal measurements.
-        const useVoice = intent.voice || (demucs && vocalFit !== null)
+        const useVoice = features || intent.voice || (demucs && vocalFit !== null)
         if (useVoice && !localVoice) continue
         if (
           a &&
@@ -320,6 +329,13 @@ export function matchTracks(source: Recording, pool: Recording[], part: Slice, q
             demucs ? 25 : 7
           )
         }
+        if (demucs && localVoice?.detail && a?.detail) {
+          const similarity = clamp(1 - Math.abs(Math.log2(
+            Math.max(1, localVoice.detail.centroid) / Math.max(1, a.detail.centroid)
+          )))
+          add("Timbre", mode === "Creative contrast" ? 1 - similarity : similarity, 9)
+          add("Dynamics", 1 - Math.abs(localVoice.detail.dynamics - a.detail.dynamics) / 14, 6)
+        }
         if (favorite) {
           const ref = favorite.dna
           add(
@@ -373,7 +389,15 @@ export function matchTracks(source: Recording, pool: Recording[], part: Slice, q
       }
       if (best) choices.push(best)
     }
-    const winner = choices.sort((a, b) => b.score - a.score)[0]
+    return choices.sort((a, b) => b.score - a.score)
+  })
+}
+
+export function matchTracks(source: Recording, pool: Recording[], part: Slice, query = ""): Match[] {
+  const chosen = new Set<string>()
+  const results: Match[] = []
+  for (const choices of rankings(source, pool, part, query)) {
+    const winner = choices.find((entry) => !chosen.has(entry.item.dna.fingerprint))
     if (winner) {
       chosen.add(winner.item.dna.fingerprint)
       results.push({ ...winner, score: Math.round(winner.score * 100) })
@@ -382,7 +406,71 @@ export function matchTracks(source: Recording, pool: Recording[], part: Slice, q
   return results
 }
 
+// Only infer a credit when the filename follows a single-artist naming convention.
+// The recording can still contain backing vocals or uncredited performers.
+export function artistCredit(title: string) {
+  const parts = title.trim().split(/\s+[-–—]\s+/)
+  if (parts.length < 2) return null
+  const name = parts[0].replace(/^@/, "").trim()
+  if (!name || name.length > 55 || !/\p{L}/u.test(name) ||
+      /[,❌&+×/]|\s+x\s+|\b(feat(?:uring)?|ft|with|vs)\b/i.test(title)) return null
+  return name
+}
+
+export type FeatureGoal = "Verse" | "Hook" | "Contrast"
+
+export function featureMatches(source: Recording, pool: Recording[], part: Slice, query = "", goal: FeatureGoal = "Verse") {
+  const own = artistCredit(source.track.title)
+  const groups = new Map<string, { artist: string; picks: Match[] }>()
+  for (const pick of rankings(source, pool, part, query, true)[0]) {
+    const { item } = pick
+    const artist = artistCredit(item.track.title)
+    if (!artist || norm(artist) === norm(own ?? "") || item.method !== "Demucs" ||
+        item.role !== "Reference" || !item.voice) continue
+    const id = norm(artist)
+    const group = groups.get(id) ?? { artist, picks: [] as Match[] }
+    group.picks.push(pick)
+    groups.set(id, group)
+  }
+  const v = source.method === "Demucs" ? source.voice : undefined
+  const suggestions = []
+  for (const { artist, picks } of groups.values()) {
+    const mean = (read: (voice: NonNullable<Recording["voice"]>) => number) =>
+      picks.reduce((total, pick) => total + read(pick.item.voice!), 0) / picks.length
+    const attacks = mean((voice) => voice.attacks)
+    const span = mean((voice) => voice.span)
+    const hz = Math.round(mean((voice) => voice.hz))
+    const pacing = v ? clamp(1 - Math.abs(v.attacks - attacks) / 4) : clamp(attacks / 4)
+    const contrast = v ? clamp(Math.abs(Math.log2(hz / v.hz))) : clamp(span / 18)
+    const roleFit = goal === "Verse" ? pacing : goal === "Hook" ? clamp(span / 16) : contrast
+    const roleHint = goal === "Verse"
+      ? attacks.toFixed(1) + " attacks/s" + (v ? " vs your " + v.attacks.toFixed(1) : "") +
+        ". Try trading four bars and check the handoff."
+      : goal === "Hook"
+        ? span.toFixed(1) + " semitones of pitch movement. Try a melodic answer over the refrain."
+        : hz + " Hz average pitch estimate" + (v ? " vs your " + v.hz + " Hz" : "") +
+          ". Try a contrasting register on the second half."
+    const base = picks.reduce((sum, p) => sum + p.score, 0) / picks.length
+    const score = Math.round(100 * (0.7 * base + 0.3 * roleFit))
+    suggestions.push({ artist, score, roleHint, count: picks.length, example: picks[0] })
+  }
+  return suggestions.sort((a, b) => b.score - a.score).slice(0, 3)
+}
+
+export function featureRequest(raw: string): FeatureGoal | null {
+  const q = norm(raw)
+  const guest = /\b(feat|featuring|feature|collab|colab|colaborare|invitat|guest)\b/.test(q)
+  const search = /\b(caut|vreau|gaseste|recomanda|sugereaza|cine|find|suggest|recommend|looking for|who)\b/.test(q)
+  const artist = /\b(artist[a]?|rapper|vocalist[a]?|singer)\b/.test(q)
+  const hook = /\b(hook|chorus|refren(?:ul)?)\b/.test(q)
+  const voice = /\b(voice|voce|vocal)\b/.test(q)
+  if (!guest && !(search && (artist || (hook && voice)))) return null
+  if (hook) return "Hook"
+  return /contrast|diferit|different/.test(q) ? "Contrast" : "Verse"
+}
+
 export function isReferenceQuestion(raw: string) {
+  if (featureRequest(raw)) return true
   const q = norm(raw)
   if (/preview|tiktok|highlight|refren|clip de/.test(q)) return false
   return (
@@ -395,12 +483,24 @@ export function isReferenceQuestion(raw: string) {
 export function localReply(question: string, d: Dna, selection: Slice, matches: Match[], song?: Recording) {
   const q = norm(question)
   const ro =
-    /\b(ce|care|unde|cum|vreau|caut|recomanda|piesa|as|imi|cat|voce|refren|suna|tonalitate|vocea|vocile|timbru|bas|basul|basului|cine|mixul|de|gaseste|strof[a-z]*)\b/.test(
+    /\b(ce|care|unde|cum|vreau|caut|recomanda|piesa|as|imi|cat|voce|refren|suna|tonalitate|vocea|vocile|timbru|versuri[a-z]*|emoti[a-z]*|bas|basul|basului|cine|mixul|de|gaseste|strof[a-z]*)\b/.test(
       q
     ) || /[ăâîșț]/i.test(question)
-  const make = (at: number, en: string, romanian: string) => ({ text: ro ? romanian : en, at })
+  const make = (at: number | null, en: string, romanian: string) => ({ text: ro ? romanian : en, at })
   if (isReferenceQuestion(question) || /match|similar|collab|artist|featur|cine|colab|referin/.test(q)) {
     const m = matches[0]
+    const goal = featureRequest(q)
+    if (goal) {
+      const role = { Verse: "strofă", Hook: "refren", Contrast: "contrast vocal" }[goal]
+      const name = m && artistCredit(m.item.track.title)
+      return make(
+        m?.at ?? null,
+        name ? `Try ${name} for ${goal.toLowerCase()} (${m.score}/100). Compare the example at ${fmt(m.at)}.`
+          : "No eligible artist here. Check your filters and prepared single-artist vocal references.",
+        name ? `Încearcă ${name} pentru ${role} (${m.score}/100). Ascultă exemplul la ${fmt(m.at)}.`
+          : "Nu am găsit un artist potrivit. Verifică filtrele și referințele cu voce separată și un singur artist."
+      )
+    }
     return make(
       selection.start,
       m
@@ -447,9 +547,24 @@ export function localReply(question: string, d: Dna, selection: Slice, matches: 
       values + ". Ascultă cele mai tari trei secunde la " + fmt(m.shortAt) + " și compară la același volum."
     )
   }
-  if (song?.voice && /vocal|voice|voce|vocea|flow|pitch|timbru/.test(q)) {
+  if (song?.voice && /vocal|voice|voce|flow|pitch|timbr|cadence|delivery|dictie/.test(q)) {
     const v = song.voice,
       stem = song.method === "Demucs"
+    if (stem && v.detail) {
+      const busiest = vocalSummary(v)?.busiest
+      if (/timbr|brightness|culoare/.test(q))
+        return make(
+          v.upperAt,
+          `The vocal spectral center is ${v.detail.centroid} Hz. The 2–5 kHz band carries ${pct(v.detail.presence)} of the measured energy. Check the brightest consonants here.`,
+          `Centrul spectral al vocii este la ${v.detail.centroid} Hz. Banda 2–5 kHz conține ${pct(v.detail.presence)} din energia măsurată. Ascultă consoanele aici.`
+        )
+      if (busiest && /flow|cadence|delivery|dictie/.test(q))
+        return make(
+          busiest.start,
+          `The busiest phrase is ${range(busiest)} with ${busiest.attacks} attacks/s. Active levels span ${v.detail.dynamics} dB across the vocal. Listen for quiet endings.`,
+          `Cel mai dens pasaj este la ${range(busiest)}, cu ${busiest.attacks} atacuri/s. Nivelul vocii active variază cu ${v.detail.dynamics} dB. Ascultă finalurile de cuvinte.`
+        )
+    }
     return make(
       v.start,
       (stem ? "Estimated vocal" : "Foreground including instruments") +
@@ -474,7 +589,14 @@ export function localReply(question: string, d: Dna, selection: Slice, matches: 
         "."
     )
   }
-  if (/vocal|voice|voce|vocea|versuri|lyrics|cant/.test(q))
+  if (/versuri|lyrics|emoti|mood|sentiment/.test(q)) {
+    const reading = song?.reading
+    const result = [reading?.lyrics, reading?.theme, reading?.emotion].filter(Boolean).join(" ")
+    return make(reading?.arc?.[0]?.start ?? null,
+      result || "Paste lyrics in Lyrics & emotion for a local reading, or opt in to song analysis.",
+      result || "Adaugă versurile în Lyrics & emotion pentru analiza locală sau aprobă analiza audio a piesei.")
+  }
+  if (/vocal|voice|voce|flow|timbr|cadence|delivery|dictie|cant/.test(q))
     return make(
       selection.start,
       "The mix alone cannot confirm an isolated vocal level. Listen to the center preview or add a vocal stem.",
@@ -494,6 +616,12 @@ export function localReply(question: string, d: Dna, selection: Slice, matches: 
         pct(d.summary.bass) +
         " în piesă. Dacă acoperă toba, încearcă o reducere de 1 dB pe bas."
     )
+  if (song && /mix|master|headroom/.test(q) && d.meters.truePeak > -1) {
+    const note = studioNotes(song, selection)[0]
+    const reduction = (Math.ceil((d.meters.truePeak + 1) * 10) / 10).toFixed(1)
+    return make(note.at, note.text,
+      `Vârful estimat este de ${d.meters.truePeak.toFixed(1)} dBTP. Încearcă să reduci ieșirea cu ${reduction} dB și verifică exportul.`)
+  }
   if (/peak|mix|tare|imbunatat|master|clip|volum|loud|distort|headroom|nivel/.test(q))
     return make(
       d.peakAt,
@@ -522,4 +650,93 @@ export function comparisonGains(a: number | null, b: number | null) {
   if (a === null || b === null || !Number.isFinite(a) || !Number.isFinite(b)) return [1, 1]
   const lower = Math.min(a, b)
   return [a, b].map((lufs) => 10 ** ((lower - lufs) / 20))
+}
+
+export function vocalSummary(voice: NonNullable<Recording["voice"]>) {
+  const detail = voice.detail
+  if (!detail) return null
+  const windows = detail.windows.filter(w => w.activity >= 0.18)
+  const busiest = windows.slice().sort((a,b) => b.attacks-a.attacks)[0]
+  const restful = windows.slice().sort((a,b) => a.attacks-b.attacks)[0]
+  const pace = busiest && restful && busiest.attacks - restful.attacks >= 1.5
+  return {
+    busiest, restful,
+    flow: pace ? "Shifting pace" : windows.length > 1 ? "Steady pace" : "Short passage",
+    delivery: (voice.span >= 12 ? "Wide pitch movement" : voice.span < 6 ? "Narrow pitch movement" : "Moderate pitch movement") +
+      (detail.dynamics > 12 ? " with marked changes in level" : " with even levels"),
+    timbre: detail.centroid >= 1800 ? "Bright" : detail.centroid < 1100 ? "Low-centered" : "Mid-focused",
+  }
+}
+
+// Recommendations are reversible audition tests. A reference never sets a mastering target.
+export function studioNotes(song: Recording, part = song.dna.summary, reference?: Recording): Note[] {
+  const d = song.dna
+  const [peak, bass, stereo] = advice(d)
+  const notes: Note[] = []
+  const v = song.method === "Demucs" ? song.voice : undefined
+  const section = part.end - part.start < d.duration - 0.01
+  if (d.meters.truePeak > -1) notes.push({
+    title: "Output headroom", at: d.meters.truePeakAt,
+    text: "Estimated peak " + d.meters.truePeak.toFixed(1) + " dBTP. Try reducing the output by " +
+      (Math.ceil((d.meters.truePeak + 1)*10)/10).toFixed(1) + " dB for a −1 dBTP ceiling. Recheck the rendered file for distortion.",
+  })
+  if (reference) {
+    const delta = (part.bass - reference.dna.summary.bass) * 100
+    const db = d.meters.integrated
+    const target = reference.dna.meters.integrated
+    const gain = db !== null && target !== null ? db - target : null
+    notes.push({
+      title: "Reference balance", at: section ? part.start : bass.at,
+      text: "Compared with " + reference.track.title + ", " + (section ? "this passage" : "the mix") +
+        " has " + Math.abs(delta).toFixed(1) + " percentage points " + (delta >= 0 ? "more" : "less") +
+        " energy below 150 Hz. " + (Math.abs(delta) < 5 ? "Keep the low end and check the kick in mono." :
+        "Audition a " + (delta > 0 ? "−1" : "+1") + " dB low shelf around 100 Hz, then bypass it.") +
+        (gain === null ? "" : " Full tracks differ by " + Math.abs(gain).toFixed(1) + " LU. Compare with loudness matching on."),
+    })
+  }
+  if (v && v.detail) {
+    const detail = v.detail
+    const inside = detail.windows.filter(w => w.start < part.end && w.end > part.start && w.activity > .18)
+    const dense = inside.sort((a,b) => b.attacks - a.attacks)[0]
+    if (dense) {
+      notes.push({
+        title: "Vocal delivery", at: Math.max(part.start, dense.start),
+        text: "This phrase has " + dense.attacks + " attacks/s. The active vocal spans " + detail.dynamics +
+          " dB between its 10th and 90th percentiles. " + (detail.dynamics > 12
+            ? "Try riding quiet words up 1–2 dB before compression. Compare a 2:1 ratio with a 20 ms attack against bypass."
+            : "Keep compression light. If the consonants lose definition, try lengthening the attack by 5 ms."),
+      })
+    }
+    if (v.upperAt >= part.start && v.upperAt < part.end && v.upper >= .18) notes.push({
+      title: "Brightest consonants", at: v.upperAt,
+      text: "5–10 kHz reaches " + pct(v.upper) + " of vocal energy above 150 Hz up to 10 kHz. Solo the vocal. If an S jumps out, audition 1–2 dB of de-essing near 7 kHz and check the full mix.",
+    })
+    if (v.curves && dense) {
+      const [vocals, backing] = v.curves
+      let pos = -1, min = Infinity
+      for (let i = Math.floor(part.start); i < Math.min(part.end, vocals.length, backing.length); i++) {
+        const window = inside.find(w => w.start <= i && w.end > i)
+        const diff = vocals[i] - backing[i]
+        if (window && window.activity > .55 && vocals[i] > -42 && diff < min) {
+          pos = i
+          min = diff
+        }
+      }
+      if (pos >= 0 && min < v.level - 4) notes.push({
+        title: "Vocal placement", at: Math.max(part.start, pos),
+        text: "The vocal falls " + Math.abs(min - v.level).toFixed(1) +
+          " dB below its usual balance against the backing. If the word disappears, try +1 dB of phrase automation. Leave intentional gaps alone.",
+      })
+    }
+  }
+  if (!reference) {
+    const delta = (part.bass - d.summary.bass)*100
+    notes.push(section ? {title: "Passage low end", at: part.start,
+      text: "Below 150 Hz accounts for " + pct(part.bass) + " here and " + pct(d.summary.bass) + " overall. " +
+      (delta > 6 ? "If the kick gets lost, audition −1 dB of bass under it." : delta < -6 ?
+      "Compare the transition into this lighter passage before boosting the low end." : "Check the kick against the bass at low playback volume.")} : bass)
+  }
+  if (d.meters.truePeak <= -1) notes.push(peak)
+  notes.push(stereo)
+  return notes
 }
