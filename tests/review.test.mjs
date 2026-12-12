@@ -126,6 +126,7 @@ class AudioDouble extends EventTarget {
   currentTime = 53
   readyState = 1
   paused = false
+  error = null
   volume = .37
   muted = true
   calls = []
@@ -211,6 +212,7 @@ test("unavailable sources report a recovery action and do not autoplay", () => {
   const audio = new AudioDouble()
   const errors = []
   const cancel = switchReviewAudio(audio, { src: "/v2", duration: 90 }, {}, message => errors.push(message))
+  audio.error = new Error("media unavailable")
   audio.dispatchEvent(new Event("error"))
   audio.metadata(90)
   assert.equal(errors.length, 1)

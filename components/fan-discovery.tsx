@@ -102,6 +102,7 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
         playHook,
         stopHook,
         playFullSong,
+        togglePlayback,
         likes,
         like,
         open,
@@ -249,8 +250,8 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
     function preview(item: DiscoverySong) {
         const el = audio.current;
         if (!el) return;
-        if (hook?.trackId === item.track.id && playing) {
-            el.pause();
+        if (hook?.trackId === item.track.id && el.currentTime < hook.end) {
+            togglePlayback();
             return;
         }
         observer.current?.();

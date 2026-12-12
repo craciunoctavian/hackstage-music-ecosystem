@@ -84,7 +84,6 @@ export function Results({
   const [splitting, setSplitting] = useState(false)
   const [problem, setProblem] = useState("")
   const splitJob = useRef<AbortController | null>(null)
-  const limit = useRef<{ src: string; end: number } | null>(null)
   const selfActive = current.src === track.src
   const stemActive = current.src === song.stems?.center.src || current.src === song.stems?.backing.src
   const part = useMemo(() => (selected ? summarize(d.slices, selected) : d.summary), [d, selected])
@@ -118,14 +117,6 @@ export function Results({
     function update() {
       if (!el) return
       if (selfActive || stemActive) setTime(el.currentTime)
-      if (
-        limit.current &&
-        el.getAttribute("src") === limit.current.src &&
-        el.currentTime >= limit.current.end
-      ) {
-        el.pause()
-        limit.current = null
-      }
     }
     const timer = requestAnimationFrame(update)
     el.addEventListener("timeupdate", update)
@@ -139,9 +130,8 @@ export function Results({
     setEntries((list) => list.map((x) => (x.track.src === track.src ? { ...x, ...changes } : x)))
   }
   function listen(t: Track, at: number, end?: number, previewGain = 1) {
-    limit.current = end && end < t.duration - 0.1 ? { src: t.src, end } : null
     if (t.src === track.src) setTime(at)
-    reviewPlay(t, { at, autoplay: true, previewGain })
+    reviewPlay(t, { at, end: end && end < t.duration - 0.1 ? end : undefined, autoplay: true, previewGain })
   }
   function compareTo(item: Entry, at: number) {
     setReferenceTime(at)
@@ -156,7 +146,6 @@ export function Results({
     const t = Math.max(0, Math.min(d.duration - 0.05, at))
     setSelected(clip(d, t))
     setTime(t)
-    limit.current = null
     reviewPlay(track, { at: t, autoplay: playing && selfActive })
   }
   function toggle(t: Track, at = 0, end?: number, previewGain = 1) {
@@ -313,7 +302,7 @@ export function Results({
             className="dn-chip"
             aria-pressed={!selected}
             onClick={() => {
-              limit.current = null
+              if (selfActive) reviewPlay(track, { preservePosition: true })
               setSelected(null)
             }}
           >

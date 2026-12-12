@@ -13,6 +13,7 @@ export interface Hub {
   current: Track
   playing: boolean
   play: (track: Track, list?: Track[]) => void
+  togglePlayback: () => void
   playHook: (track: Track, start: number, duration: number) => void
   stopHook: () => void
   playFullSong: (track: Track) => void

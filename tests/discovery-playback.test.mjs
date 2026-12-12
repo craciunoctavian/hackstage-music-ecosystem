@@ -570,3 +570,90 @@ test("a failed metadata load can be retried by the same shared play button", (t)
     assert.equal(audio.currentTime, 32);
     assert.equal(audio.paused, false);
 });
+
+test("a queued ended event cannot stop a replacement hook that is still playing", (t) => {
+    const { audio, playback } = playingHook(t);
+    playback.playHook(tracks[1], 20, 15);
+    audio.metadata(tracks[1].duration);
+    audio.emit("ended");
+    assert.equal(audio.ended, false);
+    assert.equal(audio.paused, false);
+    assert.equal(audio.currentTime, 20);
+    audio.ended = true;
+    audio.emit("ended");
+    assert.equal(audio.paused, true);
+    assert.equal(audio.currentTime, 35);
+});
+
+test("review handoff ignores queued error and metadata events without consuming readiness", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const audio = new AudioDouble();
+    const errors = [];
+    const cancel = switchReviewAudio(
+        audio,
+        { src: "/replacement-mix", duration: 90 },
+        { at: 42 },
+        (message) => errors.push(message),
+    );
+    t.after(cancel);
+    audio.dispatchEvent(new Event("error"));
+    audio.emit("loadedmetadata");
+    assert.equal(audio.readyState, 0);
+    assert.equal(audio.paused, true);
+    assert.deepEqual(errors, []);
+    audio.metadata(90);
+    assert.equal(audio.currentTime, 42);
+    assert.equal(audio.paused, false);
+    t.mock.timers.tick(20000);
+    assert.deepEqual(errors, []);
+});
+
+test("review retries reload an errored same-source recording and can be paused while loading", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const audio = new AudioDouble();
+    const errors = [];
+    audio.error = new Error("old source failed");
+    const cancel = switchReviewAudio(
+        audio,
+        { src: audio.src, duration: 90 },
+        { at: 42 },
+        (message) => errors.push(message),
+    );
+    t.after(cancel);
+    assert.equal(audio.readyState, 0);
+    assert.equal(audio.error, null);
+    audio.emit("error");
+    assert.equal(errors.length, 1);
+    cancel.toggle();
+    assert.equal(audio.readyState, 0);
+    cancel.toggle();
+    audio.metadata(90);
+    assert.equal(audio.currentTime, 42);
+    assert.equal(audio.paused, true);
+    cancel.toggle();
+    assert.equal(audio.paused, false);
+    assert.equal(audio.volume, 0.37);
+    assert.equal(audio.muted, true);
+});
+
+test("review metadata timeout cannot autoplay late metadata and can be retried", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const audio = new AudioDouble();
+    const errors = [];
+    const cancel = switchReviewAudio(
+        audio,
+        { src: "/slow-mix", duration: 90 },
+        { at: 23 },
+        (message) => errors.push(message),
+    );
+    t.after(cancel);
+    t.mock.timers.tick(20000);
+    audio.metadata(90);
+    assert.equal(audio.paused, true);
+    assert.equal(errors.length, 1);
+    cancel.toggle();
+    audio.metadata(90);
+    assert.equal(audio.currentTime, 23);
+    assert.equal(audio.paused, false);
+    assert.equal(errors.length, 1);
+});

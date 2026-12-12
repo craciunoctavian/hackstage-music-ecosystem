@@ -166,7 +166,7 @@ export function createDiscoveryPlayback(
             schedule();
         }
         function ended() {
-            if (ownsSource() && ready && hook) finish();
+            if (ownsSource() && ready && hook && audio.ended) finish();
         }
         function played() {
             if (!ownsSource() || failed || audio.paused) return;

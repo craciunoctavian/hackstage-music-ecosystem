@@ -137,10 +137,14 @@ export function Navigation() {
                     <Users />
                     Connect
                 </Link>
-                <span className="nav-item" title="Coming soon">
+                <Link
+                    href="/plugin"
+                    className="nav-item"
+                    aria-current={path === "/plugin" ? "page" : undefined}
+                >
                     <Clapperboard />
                     Content Studio
-                </span>
+                </Link>
             </div>
             <div className="nav-group">
                 <h2>
