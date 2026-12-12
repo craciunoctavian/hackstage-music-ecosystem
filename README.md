@@ -188,6 +188,23 @@ This is **one-time additive setup**, not a Prisma migration or repair script. It
 
 Default durable limits are 10 introductions/day, 30 messages/minute, 10 reports/day, 30 listing submissions/hour and 240 total RPC calls/minute per account. Retries reuse the original request key and do not duplicate accepted introductions or messages. Collections return the newest 300 records, and thread messages are returned chronologically; pagination and moderator/report-management UI remain follow-up work. No payment, licensing, subscription billing or revenue-stream implementation is implied by displayed rates.
 
+### Populate the Connect demo
+
+The configured demo database can be populated with fictional accounts and actual persisted conversations:
+
+```sh
+npm run db:connect:demo                 # read-only preview
+npm run db:connect:demo -- --apply      # insert, then verify caller-scoped access
+```
+
+With exactly one active non-demo profile, that account is used as the inbox owner. Otherwise select it explicitly with `--account-id UUID`. The script uses the existing `DIRECT_URL`/`DATABASE_URL` and requires the trusted database administrator; it does not create a database, apply schema setup, or guess between multiple accounts.
+
+The initial seed adds **12 fictional professionals, 23 approved public listings, 4 conversations with 32 messages, 10 introductions, 12 alerts and 3 saved listings**. Six messages and eight alerts start unread. Introduction examples include incoming/outgoing pending, accepted, declined, cancelled and expired states. A separate hidden demo brief anchors incoming requests without publishing the existing account’s identity; an already-existing brief is reused without modification.
+
+Demo profiles/descriptions and conversation openings are explicitly labeled. Reserved `@demo.hackstage.invalid` addresses, deterministic IDs and the `hackstage-connect-demo-v1` Auth metadata marker distinguish fixtures from real accounts. These users have **no password, Auth login identity or sessions**. The script sends no email, starts no bot/autoreply service and grants no project/Storage access. Existing credentials, profiles, RLS and memberships are unchanged.
+
+All inserts run in one transaction, after collision checks. Reruns insert only missing records; they do not update existing content, introduction states, read receipts or timestamps. Existing blocks and conflicting pending requests are respected. Removing a fixture/save and then rerunning can recreate that missing fixture/save; this is not a demo-reset command. To use a different inbox, pass its account UUID explicitly. Unit tests cover fixture consistency, safe targeting, read-only previews, collision refusal and rollback.
+
 ### Connect verification
 
 `npm test` includes directory/validation and real-route/mock-transport tests. For database authorization, run `psql -X -v ON_ERROR_STOP=1 -f tests/connect-rls.sql` **only against a disposable local Supabase-shaped database**, after Auth and Connect setup (review optional). It rolls all fixtures back. The isolated PostgreSQL 17 validation passed 179 assertions with review, including mention deduplication and revoked deep-link access, and 157 without review. Parallel acceptance, pending-pair uniqueness, message limits and block/fetch races were also exercised locally. These are not hosted Supabase HTTP or browser-verification results.
