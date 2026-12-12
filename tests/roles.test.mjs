@@ -91,13 +91,13 @@ test("each role has its requested primary action without promising an unimplemen
         },
         DJ: { label: "New set", kind: "modal", panel: "new" },
         Manager: {
-            label: "Open assigned projects",
+            label: "Open review workspaces",
             kind: "link",
             href: "/projects",
         },
-        Label: { label: "Discover artists", kind: "link", href: "/explore" },
+        Label: { label: "Browse catalog artists", kind: "link", href: "/explore" },
         "Music fan": {
-            label: "Discover music",
+            label: "Open Fan Discovery",
             kind: "link",
             href: "/discover",
         },

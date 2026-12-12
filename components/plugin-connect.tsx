@@ -18,9 +18,9 @@ export function PluginConnect({ initialCode }: { initialCode: string }) {
     if (!account)
         return (
             <section className="review-root review-panel">
-                <h1><Plug size={26} /> Connect Hackstage Studio</h1>
+                <h1><Plug size={26} /> Plugin &amp; Devices</h1>
                 <p className="review-muted">
-                    Sign in with the account that owns the project you want the plugin to send to.
+                    Sign in to pair the Hackstage Studio plugin with a private review workspace you own or manage connected devices.
                     {initialCode && <> Your code <strong>{formatPairingCode(initialCode)}</strong> stays valid for 10 minutes.</>}
                 </p>
                 <Button onClick={() => open({ kind: "account" })}>{configured ? "Sign in" : "Account setup & sign-in"}</Button>
@@ -80,7 +80,7 @@ function Connect({ accountId, initialCode }: { accountId: string; initialCode: s
         setBusy(true); setError("");
         try {
             await studioRequest(accountId, "approve", { code: inspection.code, projectId });
-            const title = inspection.projects.find((p) => p.id === projectId)?.title ?? "your project";
+            const title = inspection.projects.find((p) => p.id === projectId)?.title ?? "your workspace";
             setDone(`Connected “${inspection.deviceName}” to ${title}. Go back to the plugin, it finishes on its own.`);
             setInspection(null); setCode("");
             await loadDevices();
@@ -104,9 +104,9 @@ function Connect({ accountId, initialCode }: { accountId: string; initialCode: s
     return (
         <section className="review-root studio-connect">
             <Link href="/projects" className="review-back"><ArrowLeft size={16} /> Projects</Link>
-            <h1><Plug size={26} /> Connect Hackstage Studio</h1>
+            <h1><Plug size={26} /> Plugin &amp; Devices</h1>
             <p className="review-muted">
-                In the plugin, click <strong>Connect to Hackstage</strong>. It shows a code; enter it here and choose the project it should send to.
+                Click <b>Connect to Hackstage</b> in the Hackstage Studio plugin. Enter the code here and choose a private review workspace you own.
             </p>
 
             <div className="review-panel">
@@ -129,19 +129,19 @@ function Connect({ accountId, initialCode }: { accountId: string; initialCode: s
                         </p>
                         {inspection.projects.length === 0 ? (
                             <p className="review-muted">
-                                You don’t own a project yet. <Link href="/projects" className="review-text-button">Create one in Projects</Link>, then come back.
+                                You don’t own a review workspace yet. <Link href="/projects" className="review-text-button">Create one in Projects</Link>, then come back.
                             </p>
                         ) : (
                             <label className="review-label">
-                                Send to project
+                                Send to workspace
                                 <select className="field" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
                                     {inspection.projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
                                 </select>
                             </label>
                         )}
                         <p className="review-help">
-                            The plugin can then add new versions with stems and presets to this project only, and read recommendations sent for it.
-                            It can’t see your other projects. You can disconnect it here at any time; otherwise it expires after 90 days.
+                            The plugin can then add new versions with stems and presets to this workspace only, and read recommendations sent for it.
+                            It can’t see your other workspaces. Access expires after 90 days. You can disconnect the device here at any time.
                         </p>
                         <div className="review-row">
                             <Button type="submit" disabled={busy || !projectId}>{busy ? "Connecting…" : "Connect"}</Button>

@@ -17,6 +17,21 @@ import { useHub } from "./hub-context";
 import { Button } from "./ui/button";
 import "./review.css";
 
+function WorkspaceHeading() {
+    return (
+        <>
+            <div className="review-eyebrow">
+                <FolderLock size={16} /> Members only
+            </div>
+            <h2 id="review-projects-title">Private review workspaces</h2>
+            <p className="review-muted">
+                Share mix versions with workspace members, leave timed comments
+                and sign off on contributor splits.
+            </p>
+        </>
+    );
+}
+
 export function ReviewProjects() {
     const { account, configured } = useAccount();
     const { open } = useHub();
@@ -26,21 +41,14 @@ export function ReviewProjects() {
                 className="review-root review-panel"
                 aria-labelledby="review-projects-title"
             >
-                <div className="review-eyebrow">
-                    <FolderLock size={16} /> Private collaboration
-                </div>
-                <h2 id="review-projects-title">Your review projects</h2>
-                <p className="review-muted">
-                    Versioned mixes, exact-time feedback and contributor split
-                    sign-offs. Only project members have access.
-                </p>
+                <WorkspaceHeading />
                 <Button
                     type="button"
                     variant="outline"
                     onClick={() => open({ kind: "account" })}
                 >
                     {configured
-                        ? "Connect your account"
+                        ? "Sign in to review mixes"
                         : "Account setup & sign-in"}
                 </Button>
                 {!configured && (
@@ -87,7 +95,7 @@ function ProjectList({ accountId }: { accountId: string }) {
             setError(
                 cause instanceof Error
                     ? cause.message
-                    : "Could not load review projects.",
+                    : "Could not load review workspaces.",
             );
         }
     }, [accountId]);
@@ -140,7 +148,7 @@ function ProjectList({ accountId }: { accountId: string }) {
                 setError(
                     cause instanceof Error
                         ? cause.message
-                        : "Could not create the project.",
+                        : "Could not create the workspace.",
                 );
             }
         } finally {
@@ -158,18 +166,10 @@ function ProjectList({ accountId }: { accountId: string }) {
             className="review-root review-projects"
             aria-labelledby="review-projects-title"
         >
-            <div className="review-row review-between">
-                <div>
-                    <div className="review-eyebrow">
-                        <FolderLock size={16} /> Private collaboration
-                    </div>
-                    <h2 id="review-projects-title">Your review projects</h2>
-                </div>
-                <span className="review-badge">Live · members only</span>
-            </div>
+            <WorkspaceHeading />
             <form onSubmit={create} className="review-create-form">
                 <label className="review-label" htmlFor="review-project-title">
-                    New project title
+                    Workspace name
                     <input
                         id="review-project-title"
                         className="field"
@@ -183,7 +183,7 @@ function ProjectList({ accountId }: { accountId: string }) {
                 </label>
                 <Button type="submit" disabled={creating || !title.trim()}>
                     <Plus size={16} />
-                    {creating ? "Creating…" : "Create private project"}
+                    {creating ? "Creating…" : "Create workspace"}
                 </Button>
             </form>
             {error && (
@@ -200,13 +200,13 @@ function ProjectList({ accountId }: { accountId: string }) {
             )}
             {projects === null && !error && (
                 <p role="status" className="review-muted">
-                    Loading your authorized projects…
+                    Loading your workspaces…
                 </p>
             )}
             {projects?.length === 0 && (
                 <div className="review-empty">
-                    No review projects yet. Create one above, or ask a project
-                    owner to grant your verified account access.
+                    No workspaces yet. Create one above or ask a workspace owner
+                    to add your verified account.
                 </div>
             )}
             {[
@@ -237,8 +237,8 @@ function ProjectList({ accountId }: { accountId: string }) {
                                         <h3>{project.title}</h3>
                                         <p className="review-muted">
                                             {project.latest_version_id
-                                                ? "Versioned mix review"
-                                                : "Ready for the first delivery"}
+                                                ? "Shared mix available"
+                                                : "Waiting for the first shared mix"}
                                         </p>
                                         <div className="review-row">
                                             <span

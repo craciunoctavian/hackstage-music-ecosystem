@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
     useCallback,
     useEffect,
@@ -66,7 +67,7 @@ type Mode = "for-you" | "emerging" | "previews";
 type Selection = { id: number; reason: string };
 
 const tabs = [
-    { id: "discover", label: "Discover", icon: Compass },
+    { id: "discover", label: "Hook feed", icon: Compass },
     { id: "saved", label: "Saved", icon: Bookmark },
     { id: "passport", label: "Fan Passport", icon: Stamp },
     { id: "challenges", label: "Challenges", icon: Vote },
@@ -441,14 +442,17 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
             <div className="fd-page-heading">
                 <div>
                     <p className="fd-kicker">
-                        <AudioLines size={15} /> MADE FOR YOUR EARS
+                        <AudioLines size={15} /> RECOMMENDED FOR YOU
                     </p>
                     <h1>
-                        Less scrolling.
-                        <br className="fd-mobile-break" /> More{" "}
-                        <span>feeling.</span>
+                        Fan <span>Discovery</span>
                     </h1>
-                    <p>Your next favorite artist is a first listen away.</p>
+                    <p>
+                        Hear short hooks by mood. For artists and full tracks,{" "}
+                        <Link className="text-primary-light hover:underline" href="/explore">
+                            explore the catalog
+                        </Link>.
+                    </p>
                 </div>
                 <button
                     className="fd-passport-shortcut"
@@ -1247,8 +1251,8 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
                     proof. Export before clearing browser data. Concerts and
                     supported releases are self-reported; payments, merchandise,
                     ticketing, gated unreleased audio, and artist/label
-                    reporting are not connected. Private uploads and project
-                    mixes never enter this feed.
+                    reporting are not connected. Local previews, private uploads and
+                    shared mixes stay out of this feed.
                 </p>
             </details>
 

@@ -23,7 +23,10 @@ export function Panels({ panel, upload, saveLists }: Props) {
   const [query, setQuery] = useState("")
   const [busy, setBusy] = useState(false)
   const [drag, setDrag] = useState(false)
-  const [cloud, setCloud] = useState(!!account)
+  const [privateUpload, setPrivateUpload] = useState(
+    !!account && !(panel.kind === "upload" && panel.source === "local")
+  )
+  const cloud = !!account && privateUpload
   const [error, setError] = useState("")
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
@@ -49,23 +52,27 @@ export function Panels({ panel, upload, saveLists }: Props) {
         setBusy(false)
       }
     }
-    return <Modal title="Upload audio" close={close}>
+    return <Modal title="Add audio" close={close}>
       {account && <div className="roles mb-4">
-        <button disabled={busy} aria-pressed={cloud} onClick={() => setCloud(true)}><LockKeyhole size={15} />Private upload</button>
-        <button disabled={busy} aria-pressed={!cloud} onClick={() => setCloud(false)}>Local preview</button>
+        <button disabled={busy} aria-pressed={cloud} onClick={() => setPrivateUpload(true)}><LockKeyhole size={15} />Private upload</button>
+        <button disabled={busy} aria-pressed={!cloud} onClick={() => setPrivateUpload(false)}>Local preview</button>
       </div>}
+      <p className="muted mb-4" aria-live="polite">
+        {cloud
+          ? "Only you can play this upload in My Library across devices. To share a mix, open a private review workspace in Projects."
+          : "Local preview · No upload. The preview clears when you reload, close this tab or switch accounts."}
+      </p>
       <label className={"drop" + (drag ? " drag" : "")}
         onDragOver={e => { e.preventDefault(); setDrag(true) }}
         onDragLeave={() => setDrag(false)}
         onDrop={e => { e.preventDefault(); setDrag(false); add(e.dataTransfer.files[0]) }}>
         <Upload className="text-primary-light" />
         <strong aria-live="polite">{busy ? cloud ? "Uploading…" : "Reading file…" : "Drop audio here or choose a file"}</strong>
-        <span className="muted">MP3, WAV, FLAC or M4A{cloud && " · 50 MB max"}</span>
+        <span className="muted">MP3, WAV, FLAC, M4A, OGG, WebM or AAC{cloud && " · 50 MiB max"}</span>
         <input type="file" className="sr-only" accept="audio/*,.m4a,.flac" disabled={busy}
           onChange={e => { void add(e.target.files?.[0]); e.target.value = "" }} />
       </label>
-      <p className="muted mt-4">{cloud ? "Only you can access this track in My Library across devices." : "This preview stays in the current tab and clears when you reload or switch accounts."}</p>
-      {configured && !account && <button className="mt-4 text-primary-light" onClick={() => open({ kind: "account" })}>Sign in to save tracks privately</button>}
+      {configured && !account && <button className="mt-4 text-primary-light" onClick={() => open({ kind: "account" })}>Sign in for private uploads</button>}
       {error && <p className="mt-4 text-rose-300" role="alert">{error}</p>}
     </Modal>
   }
@@ -94,11 +101,12 @@ export function Panels({ panel, upload, saveLists }: Props) {
   if (panel.kind === "project") {
     const { track, stage, updated } = projects[panel.id]
     return <Modal title={track.title} close={close}>
+      <p className="muted">Sample project · Read-only</p>
       <div className="detail"><Cover track={track} />
         <strong>{stage} · {track.bpm} BPM · {track.key}</strong>
         <p className="muted">Updated {updated}</p>
       </div>
-      <h3>Latest mix</h3>
+      <h3>Demo mix</h3>
       <SongList items={[track]} />
       <h3 className="mt-4">Collaborators</h3>
       {track.credits.map(id => <button key={id} className="option" onClick={() => open({ kind: "artist", id })}>
@@ -151,8 +159,8 @@ export function Panels({ panel, upload, saveLists }: Props) {
 
   const { songs, people, work } = searchMusic(library, query)
   return <Modal title="Search" close={close}>
-    <input autoFocus className="field mb-4" placeholder="Search tracks, artists, projects..." aria-label="Search" value={query} onChange={e => setQuery(e.target.value)} />
-    {work.length > 0 && <h3>Projects</h3>}
+    <input autoFocus className="field mb-4" placeholder="Search tracks, artists, sample projects…" aria-label="Search" value={query} onChange={e => setQuery(e.target.value)} />
+    {work.length > 0 && <h3>Sample projects</h3>}
     {work.map(id => <button key={id} className="option" onClick={() => open({ kind: "project", id })}>
       <Cover track={projects[id].track} />{projects[id].track.title}
     </button>)}

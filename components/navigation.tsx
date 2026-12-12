@@ -7,7 +7,6 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
     Bell,
     ChevronDown,
-    Clapperboard,
     Compass,
     Dna,
     Folder,
@@ -17,6 +16,7 @@ import {
     LogOut,
     Menu as MenuIcon,
     MessageSquare,
+    Plug,
     Plus,
     Radio,
     Search,
@@ -35,7 +35,7 @@ import { Modal } from "./ui/dialog";
 
 const links = [
     { href: "/", name: "Home", icon: House },
-    { href: "/explore", name: "Explore", icon: Compass },
+    { href: "/explore", name: "Explore Catalog", icon: Compass },
     { href: "/discover", name: "Fan Discovery", icon: Radio },
     { href: "/library", name: "My Library", icon: Library },
     { href: "/projects", name: "Projects", icon: Folder },
@@ -142,8 +142,8 @@ export function Navigation() {
                     className="nav-item"
                     aria-current={path === "/plugin" ? "page" : undefined}
                 >
-                    <Clapperboard />
-                    Content Studio
+                    <Plug />
+                    Plugin &amp; Devices
                 </Link>
             </div>
             <div className="nav-group">
@@ -196,21 +196,21 @@ export function Navigation() {
                 </button>
                 <Brand />
                 <button
-                    aria-label="Search tracks, artists, projects"
+                    aria-label="Search tracks, artists, sample projects"
                     className="search"
                     onClick={() => open({ kind: "search" })}
                 >
                     <Search size={18} />
-                    <span>Search tracks, artists, projects...</span>
+                    <span className="truncate">Search tracks, artists, sample projects…</span>
                     <kbd>⌘ K</kbd>
                 </button>
                 <Button
                     className="upload"
-                    aria-label="Upload"
+                    aria-label="Add audio"
                     onClick={() => open({ kind: "upload" })}
                 >
                     <Upload size={17} />
-                    <span>Upload</span>
+                    <span>Add audio</span>
                 </Button>
                 <button
                     aria-label={

@@ -40,7 +40,7 @@ export function Player({ audio, seek, togglePlayback, setOutput, skip, expanded,
   const rangeStart = activeHook?.start ?? 0
   const rangeEnd = activeHook?.end ?? current.duration
   const position = Math.max(rangeStart, Math.min(time, rangeEnd))
-  const subtitle = activeHook ? "Discovery hook · " + byline(current) : byline(current)
+  const subtitle = activeHook ? "Fan Discovery · " + byline(current) : byline(current)
   const Volume = muted || !volume ? VolumeX : volume < 0.5 ? Volume1 : Volume2
   const Loop = repeat === "one" ? Repeat1 : Repeat
   const controls = <div className="transport">

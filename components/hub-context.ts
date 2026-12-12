@@ -7,7 +7,8 @@ export type Panel =
   | { kind: "artist" | "project" | "playlist"; id: number }
   | { kind: "add"; track: Track }
   | { kind: "new"; track?: Track }
-  | { kind: "account" | "notifications" | "search" | "upload" | "queue" | "settings" | "expanded" }
+  | { kind: "upload"; source?: "local" | "private" }
+  | { kind: "account" | "notifications" | "search" | "queue" | "settings" | "expanded" }
 
 export interface Hub {
   current: Track

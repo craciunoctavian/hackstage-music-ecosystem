@@ -9,7 +9,7 @@ import {
     Upload,
 } from "lucide-react";
 import { useState } from "react";
-import { artists, byline, projects, tracks } from "@/lib/music";
+import { artists, byline, projects, tracks, trackSource } from "@/lib/music";
 import { useHub } from "./hub-context";
 import { useAccount } from "./account";
 import { Avatar, Cover, PlayIcon, TrackGrid } from "./tracks";
@@ -27,12 +27,12 @@ function FeaturedProject() {
     return (
         <section
             className={"hero slide-" + index}
-            aria-label="Featured projects"
+            aria-label="Featured sample projects"
         >
             <div className="hero-text" aria-live="polite">
                 <p className="eyebrow">
                     <AudioLines size={18} strokeWidth={2.5} />
-                    Featured project
+                    Sample project
                 </p>
                 <h1>{track.title}</h1>
                 <div className="credits">
@@ -56,18 +56,18 @@ function FeaturedProject() {
                         variant="outline"
                         onClick={() => open({ kind: "project", id: index })}
                     >
-                        Open project <ArrowUpRight size={17} />
+                        View sample <ArrowUpRight size={17} />
                     </Button>
                 </div>
             </div>
             <div className="slide-controls">
                 <button
-                    aria-label="Previous project"
+                    aria-label="Previous sample project"
                     onClick={() => change(-1)}
                 >
                     <ChevronLeft />
                 </button>
-                <button aria-label="Next project" onClick={() => change(1)}>
+                <button aria-label="Next sample project" onClick={() => change(1)}>
                     <ChevronRight />
                 </button>
             </div>
@@ -167,11 +167,11 @@ export function Home() {
                 <TrackGrid items={recent.slice(0, 6)} preview />
             </section>
             <section>
-                <Heading title="Artists to discover" href="/explore" />
+                <Heading title="Catalog artists" href="/explore" />
                 <ArtistGrid preview />
             </section>
             <section>
-                <Heading title="Sample projects" href="/projects" />
+                <Heading title="Sample projects" href="/projects#samples" />
                 <ProjectGrid />
             </section>
         </>
@@ -181,29 +181,28 @@ export function Home() {
 export function Explore() {
     return (
         <>
-            <h1>Explore</h1>
+            <h1>Explore Catalog</h1>
             <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-primary/20 bg-primary/5 p-5">
                 <div>
                     <h2 className="text-lg font-semibold">
-                        Find a sound that feels like you.
+                        Browse artists and play full tracks.
                     </h2>
                     <p className="mt-1 text-sm text-muted-foreground">
-                        Short hooks, mood discovery, and a passport for your
-                        next favorite artists.
+                        Prefer short hooks? Fan Discovery suggests songs by mood.
                     </p>
                 </div>
                 <Button asChild>
                     <Link href="/discover">
-                        Try Fan Discovery <ArrowUpRight size={16} />
+                        Open Fan Discovery <ArrowUpRight size={16} />
                     </Link>
                 </Button>
             </section>
             <section>
-                <Heading title="Artists to discover" />
+                <Heading title="Catalog artists" />
                 <ArtistGrid />
             </section>
             <section>
-                <Heading title="Browse tracks" />
+                <Heading title="Full tracks" />
                 <TrackGrid items={tracks} />
             </section>
         </>
@@ -213,13 +212,12 @@ export function Explore() {
 export function Projects() {
     return (
         <>
-            <h1>Your projects</h1>
+            <h1>Projects</h1>
             <ReviewProjects />
-            <section>
+            <section id="samples">
                 <Heading title="Sample projects" />
                 <p className="muted mb-4">
-                    Demo catalog projects. These are separate from your private
-                    review workspaces.
+                    Play a demo mix and see who worked on it. Samples are read-only.
                 </p>
                 <ProjectGrid />
             </section>
@@ -237,63 +235,81 @@ export function Recent() {
     );
 }
 
+const libraryFilters = {
+    all: "All tracks",
+    liked: "Liked",
+    local: "Local previews",
+    private: "Private uploads",
+} as const;
+type LibraryFilter = keyof typeof libraryFilters;
+
 export function Library() {
     const { library, likes, open } = useHub();
     const { account, configured } = useAccount();
-    const [filter, setFilter] = useState("All tracks");
-    const items = library.filter(
-        (t) =>
-            filter === "All tracks" ||
-            (filter === "Liked"
-                ? likes.includes(t.id)
-                : typeof t.id === "string"),
-    );
+    const [filter, setFilter] = useState<LibraryFilter>("all");
+    const items = library.filter((track) => {
+        if (filter === "all") return true;
+        if (filter === "liked") return likes.includes(track.id);
+        return trackSource(track) === filter;
+    });
     return (
         <>
-            <h1>My library</h1>
-            <div className="mb-6 flex flex-wrap gap-2">
-                {["All tracks", "Liked", "Uploads"].map((f) => (
+            <h1>My Library</h1>
+            <div className="mb-5 flex flex-wrap gap-2">
+                {(Object.keys(libraryFilters) as LibraryFilter[]).map((key) => (
                     <Button
-                        key={f}
-                        onClick={() => setFilter(f)}
-                        aria-pressed={filter === f}
-                        variant={filter === f ? "default" : "ghost"}
+                        key={key}
+                        onClick={() => setFilter(key)}
+                        aria-pressed={filter === key}
+                        variant={filter === key ? "default" : "ghost"}
                     >
-                        {f}
+                        {libraryFilters[key]}
                     </Button>
                 ))}
             </div>
-            {filter === "Uploads" && (
-                <div className="mb-6 flex flex-wrap items-center gap-4">
-                    <Button
-                        variant="outline"
-                        onClick={() => open({ kind: "upload" })}
-                    >
-                        <Upload size={16} />
-                        Add audio
-                    </Button>
-                    <p className="muted">
-                        {account
-                            ? "Your uploads are private. Local previews stay in this tab."
-                            : "Local previews last until you reload or close this tab."}
-                    </p>
-                    {configured && !account && (
-                        <button
-                            className="text-primary-light"
-                            onClick={() => open({ kind: "account" })}
-                        >
-                            Sign in for private uploads
-                        </button>
-                    )}
-                </div>
-            )}
+            <div className="mb-6 flex flex-wrap items-center gap-4">
+                {filter === "local" && (
+                    <>
+                        <Button variant="outline" onClick={() => open({ kind: "upload", source: "local" })}>
+                            <Upload size={16} /> Preview a file
+                        </Button>
+                        <p className="muted">Previews stay in this tab and clear on reload or account change.</p>
+                    </>
+                )}
+                {filter === "private" && (
+                    <>
+                        {account ? (
+                            <Button variant="outline" onClick={() => open({ kind: "upload", source: "private" })}>
+                                <Upload size={16} /> Upload privately
+                            </Button>
+                        ) : configured ? (
+                            <Button variant="outline" onClick={() => open({ kind: "account" })}>
+                                Sign in for private uploads
+                            </Button>
+                        ) : null}
+                        <p className="muted">
+                            {account || configured
+                                ? "Only you can access your private uploads across devices."
+                                : "Private uploads are unavailable in this demo."}
+                        </p>
+                    </>
+                )}
+                <p className="muted">
+                    Find shared mixes in your{" "}
+                    <Link href="/projects" className="text-primary-light hover:underline">
+                        private review workspaces
+                    </Link>.
+                </p>
+            </div>
             {items.length > 0 ? (
                 <TrackGrid items={items} />
             ) : (
                 <p className="muted">
-                    {filter === "Liked"
+                    {filter === "liked"
                         ? "Tap the heart on a track to save it here."
-                        : "No audio added yet."}
+                        : filter === "local"
+                          ? "No local previews in this tab."
+                          : "No private uploads yet."}
                 </p>
             )}
         </>

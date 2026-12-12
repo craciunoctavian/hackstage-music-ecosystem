@@ -30,7 +30,7 @@ const stubs = new Map(
         "./dna/session":
             "export function DnaSession({ children }) { return children }",
         "@/lib/hub-client":
-            'export async function getUploads() { throw new Error("Guest command harness must not fetch uploads") }',
+            'export class AccountError extends Error {} export async function getUploads() { throw new Error("Guest command harness must not fetch uploads") }',
     }).map(([specifier, source]) => [specifier, dataModule(source)]),
 );
 

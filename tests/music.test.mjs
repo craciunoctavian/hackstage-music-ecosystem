@@ -1,9 +1,11 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { existsSync } from "node:fs"
+import { cloudTrack } from "../lib/cloud.ts"
+import { reviewTrack } from "../lib/review-client.ts"
 import {
   tracks, advance, shuffled, clock, artists, initialPlaylists,
-  catalogPreferences, searchMusic, toggleTrack,
+  byline, catalogPreferences, searchMusic, toggleTrack, trackSource,
 } from "../lib/music.ts"
 
 test("demo catalog has every recording, cover, artist and playlist entry", () => {
@@ -66,4 +68,20 @@ test("incomplete or stale preferences cannot break the library on reload", () =>
   assert.deepEqual(catalogPreferences([0, null, 2.5, 0], lists), {
     likes: [0], playlists: [{ name: "Draft", ids: [] }, { name: "Mix", ids: [2, 1] }],
   })
+})
+
+test("audio labels distinguish tab previews, account uploads and members-only versions", () => {
+  const upload = cloudTrack({ file: "a7a5bc52-6b3f-4dee-8386-c6add2ab4fa0.wav", title: "Demo", duration: 60 })
+  const local = { ...upload, id: "blob:local", src: "blob:local" }
+  const mix = reviewTrack({ id: "workspace", title: "Demo" }, { id: "v1", version_no: 1, duration_ms: 60000 })
+  const stem = { ...mix, id: "stem:vocal", src: "/api/review/stem/vocal" }
+  const items = [tracks[0], local, upload, mix, stem]
+
+  assert.deepEqual(items.map(trackSource), ["catalog", "local", "private", "mix", "stem"])
+  assert.deepEqual(items.map(byline), [
+    "Octi, Luna Rae", "Local preview", "Private upload",
+    "Shared mix · members only", "Shared stem · members only",
+  ])
+  assert.deepEqual(searchMusic(items, "private upload").songs, [upload])
+  assert.deepEqual(searchMusic(items, "local preview").songs, [local])
 })

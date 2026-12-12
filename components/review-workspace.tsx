@@ -71,12 +71,12 @@ export function ReviewWorkspaceView({ projectId }: { projectId: string }) {
                 </Link>
                 <h1>Private review workspace</h1>
                 <p className="review-muted">
-                    Connect the account that has project membership to view this
-                    workspace. No project data is loaded while signed out.
+                    Sign in with a member account to hear shared mixes and read
+                    feedback in this workspace.
                 </p>
                 <Button onClick={() => open({ kind: "account" })}>
                     {configured
-                        ? "Connect your account"
+                        ? "Sign in"
                         : "Account setup & sign-in"}
                 </Button>
             </section>
@@ -229,7 +229,7 @@ function Workspace({
             aria-label="Private review workspace"
         >
             <Link href="/projects" className="review-back">
-                <ArrowLeft size={16} /> All projects
+                <ArrowLeft size={16} /> Projects
             </Link>
             {error && (
                 <div className="review-notice" role="alert">
@@ -257,10 +257,10 @@ function Workspace({
                     </h1>
                     <p className="review-muted" role="status">
                         {denied
-                            ? "This project does not exist, your session expired, or membership is no longer available. Review playback has stopped."
+                            ? "This workspace does not exist, your session expired, or membership is no longer available. Review playback has stopped."
                             : error
                               ? "Use Refresh access to try again."
-                              : "Checking account and project membership before loading any project data."}
+                              : "Checking your workspace membership…"}
                     </p>
                 </div>
             )}
@@ -269,13 +269,13 @@ function Workspace({
                     <header className="review-workspace-header">
                         <div>
                             <div className="review-eyebrow">
-                                <FolderLock size={15} /> Private review ·{" "}
+                                <FolderLock size={15} /> Private review workspace ·{" "}
                                 {workspace.role}
                             </div>
                             <h1>{workspace.project.title}</h1>
                             <p className="review-muted">
-                                A listening room for your team. Every delivery
-                                and decision keeps its own history.
+                                Only workspace members can hear shared mixes
+                                and read the feedback on each version.
                             </p>
                         </div>
                         <Button
@@ -289,7 +289,7 @@ function Workspace({
                     <div className="review-status-grid">
                         <div className="review-status-card">
                             <span className="review-eyebrow">
-                                Latest delivery
+                                Latest shared mix
                             </span>
                             <strong>
                                 {versionLabel(
@@ -307,7 +307,7 @@ function Workspace({
                                     workspace.project.approved_version_id,
                                 )}
                             </strong>
-                            <small>Approval survives a newer delivery</small>
+                            <small>Approval stays with the selected version</small>
                         </div>
                         <div className="review-status-card">
                             <span className="review-eyebrow">
@@ -335,7 +335,7 @@ function Workspace({
                                         Listen & annotate
                                     </h2>
                                     <span className="review-badge">
-                                        Single shared player
+                                        Members only
                                     </span>
                                 </div>
                                 {selected ? (
@@ -361,7 +361,7 @@ function Workspace({
                                                             {version.version_no}{" "}
                                                             ·{" "}
                                                             {version.summary ||
-                                                                "No delivery summary"}
+                                                                "No version notes"}
                                                             {version.id ===
                                                             workspace.project
                                                                 .latest_version_id
@@ -454,7 +454,7 @@ function Workspace({
                                         ) : (
                                             <p className="review-help">
                                                 A/B comparison becomes available
-                                                after a second delivery.
+                                                after a second version is shared.
                                             </p>
                                         )}
                                         <VersionAssets
@@ -469,10 +469,10 @@ function Workspace({
                                     </>
                                 ) : (
                                     <div className="review-empty">
-                                        No audio has been delivered.{" "}
+                                        No shared mixes yet.{" "}
                                         {canDeliver(workspace.role)
-                                            ? "Import a private upload or deliver a new file to begin."
-                                            : "An owner or editor can deliver the first version."}
+                                            ? "Choose a private upload or a new file to share the first mix."
+                                            : "An owner or editor can share the first mix."}
                                     </div>
                                 )}
                             </section>
@@ -548,7 +548,7 @@ function Workspace({
                                                     </div>
                                                     <p className="review-summary">
                                                         {version.summary ||
-                                                            "No delivery summary"}
+                                                            "No version notes"}
                                                     </p>
                                                     <p className="review-help">
                                                         {memberName(
@@ -763,7 +763,7 @@ function Comparison({
     if (workspace.versions.length < 2)
         return (
             <p className="review-help">
-                A/B comparison becomes available after a second delivery.
+                A/B comparison becomes available after a second version is shared.
             </p>
         );
     const versionA =
@@ -1176,6 +1176,7 @@ function Delivery({
     const formId = useId();
     const available = library.filter((track) => validFile(track.id));
     const locked = uploading || busy || pending !== null;
+    const parentId = pending ? pending.parentVersionId : workspace.project.latest_version_id;
     useEffect(
         () => () => {
             task.current?.abort();
@@ -1244,11 +1245,11 @@ function Delivery({
                     request.current = null;
                     setPending(null);
                     setError(
-                        "The delivery parent changed. No fork was created. Review the refreshed latest version, then explicitly deliver again against it; your file and summary are retained.",
+                        "Someone shared a newer version. Review it before sharing your mix again. Your file and notes are still here.",
                     );
                 } else
                     setError(
-                        `${message(cause)}${request.current ? " Retry sends exactly the same delivery and request key. Do not start a second delivery while its outcome is uncertain." : ""}`,
+                        `${message(cause)}${request.current ? " Use Retry sharing to check the same request without creating a duplicate version." : ""}`,
                     );
             }
         } finally {
@@ -1262,11 +1263,11 @@ function Delivery({
             aria-labelledby="review-deliver-title"
         >
             <h2 id="review-deliver-title">
-                <Upload size={18} /> Deliver a version
+                <Upload size={18} /> Share a mix
             </h2>
             <p className="review-help">
-                Import audio you own or upload privately. Delivery extends the
-                latest version; it never replaces the approved mix.
+                Only workspace members can play the shared mix. Each new
+                version keeps the approved mix intact.
             </p>
             <form className="review-form" onSubmit={deliver}>
                 <fieldset disabled={locked} className="review-fieldset">
@@ -1295,7 +1296,7 @@ function Delivery({
                     </div>
                     {source === "import" ? (
                         <label className="review-label">
-                            Your private tracks
+                            Private uploads in My Library
                             <select
                                 className="field"
                                 value={importId}
@@ -1304,7 +1305,7 @@ function Delivery({
                                     setImportId(event.target.value)
                                 }
                             >
-                                <option value="">Choose an owned upload</option>
+                                <option value="">Choose a private upload</option>
                                 {available.map((track) => (
                                     <option
                                         key={track.id}
@@ -1317,8 +1318,8 @@ function Delivery({
                             </select>
                             {available.length === 0 && (
                                 <span className="review-help">
-                                    No private uploads in your library. Choose
-                                    New file.
+                                    No private uploads yet. To share a local preview,
+                                    choose New file and select it again.
                                 </span>
                             )}
                         </label>
@@ -1339,6 +1340,9 @@ function Delivery({
                                     setUploaded(null);
                                 }}
                             />
+                            <span className="review-help">
+                                This file uploads privately first, then becomes a shared mix in this workspace.
+                            </span>
                             {uploaded && (
                                 <span className="review-help">
                                     Private upload ready: {uploaded.title}.
@@ -1364,14 +1368,10 @@ function Delivery({
                     </label>
                 </fieldset>
                 <p className="review-help">
-                    Parent:{" "}
-                    {pending
-                        ? versionLabel(workspace, pending.parentVersionId)
-                        : versionLabel(
-                              workspace,
-                              workspace.project.latest_version_id,
-                          )}
-                    {pending ? " · retry payload locked" : ""}
+                    {parentId
+                        ? `Based on ${versionLabel(workspace, parentId)}`
+                        : "First version in this workspace"}
+                    {pending && " · File and notes locked for retry"}
                 </p>
                 {error && (
                     <p className="review-error" role="alert">
@@ -1388,10 +1388,10 @@ function Delivery({
                 >
                     <Upload size={15} />
                     {uploading
-                        ? "Delivering…"
+                        ? "Sharing…"
                         : pending
-                          ? "Retry same delivery"
-                          : "Deliver against latest"}
+                          ? "Retry sharing"
+                          : "Share with members"}
                 </Button>
             </form>
         </section>
@@ -1468,7 +1468,7 @@ function Decisions({
                 </div>
             ) : (
                 <p className="review-help">
-                    Only the project owner records mix decisions.
+                    Only the workspace owner records mix decisions.
                 </p>
             )}
             <h3>Decision history</h3>
@@ -1538,9 +1538,9 @@ function Members({
             className="review-panel"
             aria-labelledby="review-members-title"
         >
-            <h2 id="review-members-title">Project members</h2>
+            <h2 id="review-members-title">Workspace members</h2>
             <p className="review-help">
-                Editors deliver and review. Reviewers comment. Listeners listen
+                Editors share mixes and review them. Reviewers comment. Listeners listen
                 and read. Only the owner changes membership, mix decisions and
                 split revisions.
             </p>
@@ -1593,7 +1593,7 @@ function Members({
                                     onClick={() => {
                                         if (
                                             window.confirm(
-                                                `Revoke ${member.display_name}’s direct access to this project? Existing contributions stay in the audit history.`,
+                                                `Revoke ${member.display_name}’s direct access to this workspace? Existing contributions stay in the audit history.`,
                                             )
                                         )
                                             void mutate("member", {

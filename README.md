@@ -4,7 +4,10 @@ A music discovery and collaboration prototype built with Next.js 16, React 19, T
 
 ## Features
 
-- **Listening:** shared player across pages, catalog search, likes, playlists and local audio previews.
+- **Explore Catalog** (`/explore`) lets you browse demo artists and play full tracks in the shared player.
+- **My Library** (`/library`) separates local previews, which last only in the current tab, from private uploads, which only you can access across devices.
+- **Projects** (`/projects`) includes read-only sample projects and private review workspaces. Sharing a mix makes a version playable by workspace members.
+- **Plugin & Devices** (`/plugin`) lets you pair the Hackstage Studio plugin with a workspace you own and disconnect devices.
 - **Music DNA** (`/music-dna`): browser-based tempo, key, loudness and stereo analysis, reference matching, mix comparison and PDF reports.
 - **Fan Discovery** (`/discover`): short hooks, mood-based recommendations, saves, challenges and a browser-local Fan Passport. Matching is deterministic, not a trained AI model.
 - **Connect** (`/connect`): opt-in, administrator-approved professional listings, introduction requests, accepted conversations (`/messages`) and in-app alerts (`/alerts`).

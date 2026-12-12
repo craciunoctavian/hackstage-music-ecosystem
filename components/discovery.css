@@ -5,7 +5,6 @@
 .fd-page-heading h1 { margin: 12px 0 10px; font-size: clamp(30px, 3.4vw, 51px); line-height: 1.12; font-weight: 720; letter-spacing: -2px; }
 .fd-page-heading h1 span { color: #b898ff; }
 .fd-page-heading > div > p:last-child { color: #a8a5b5; font-size: 14px; }
-.fd-mobile-break { display: none; }
 .fd-passport-shortcut { display: flex; align-items: center; gap: 13px; border: 1px solid #c6aaff22; background: linear-gradient(120deg, #30234277, #18161f); padding: 15px 17px; border-radius: 13px; text-align: left; }
 .fd-passport-shortcut > svg:first-child { color: #bf9eff; }
 .fd-passport-shortcut b { display: block; font-size: 12px; font-weight: 600; }
@@ -172,7 +171,6 @@
   .fd-page-heading h1 { font-size: 33px; letter-spacing: -1.4px; }
   .fd-page-heading > div > p:last-child { font-size: 11px; max-width: 205px; line-height: 1.8; }
   .fd-kicker { font-size: 8px; letter-spacing: 1.3px; }
-  .fd-mobile-break { display: block; }
   .fd-passport-shortcut { padding: 12px; align-self: flex-start; margin-top: 24px; gap: 9px; }
   .fd-passport-shortcut b { font-size: 10px; }
   .fd-passport-shortcut small { font-size: 8px; }

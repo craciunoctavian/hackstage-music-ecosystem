@@ -278,9 +278,9 @@ export function PluginCard({ role }: { role: ReviewRole }) {
         <div className="review-panel">
             <h2><Laptop size={18} /> Send from Hackstage Studio</h2>
             <p className="review-muted">
-                Connect the plugin to this project, then send your mix with stems and the vocal chain straight from your DAW. Each send becomes a new version here.
+                Connect the plugin to this workspace, then send your mix with stems and the vocal chain straight from your DAW. Each send becomes a new version here.
             </p>
-            <Link href="/plugin" className="review-text-button">Connect the plugin or manage devices →</Link>
+            <Link href="/plugin" className="review-text-button">Open Plugin &amp; Devices →</Link>
         </div>
     );
 }

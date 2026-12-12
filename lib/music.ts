@@ -75,9 +75,20 @@ export function toggleTrack(ids: TrackId[], id: TrackId) {
   return ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id]
 }
 
+export function trackSource(track: Track) {
+  if (track.reviewProjectId) return track.src.startsWith("/api/review/stem/") ? "stem" : "mix"
+  if (track.src.startsWith("blob:")) return "local"
+  if (track.src.startsWith("/api/audio/")) return "private"
+  return "catalog"
+}
+
 export function byline(track: Track) {
-  if (track.reviewProjectId) return "Project mix · members only"
-  if (!track.credits.length) return track.src.startsWith("blob:") ? "Local preview" : "Private upload"
+  switch (trackSource(track)) {
+    case "stem": return "Shared stem · members only"
+    case "mix": return "Shared mix · members only"
+    case "local": return "Local preview"
+    case "private": return "Private upload"
+  }
   return track.credits.map(id => artists[id].name).join(", ")
 }
 
