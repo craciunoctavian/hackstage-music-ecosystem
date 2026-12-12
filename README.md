@@ -22,9 +22,45 @@ Open [localhost:3000](http://localhost:3000). No API keys or external services a
 
 The sample artist profiles, sample projects and catalog music metadata are demo data. The audio files are original synthesized instrumentals. Private review projects on `/projects` are separate, persisted records. Music DNA, Connect and Content Studio remain upcoming tools. Authentication, private cloud uploads and review workspaces require the backend setup below.
 
+## Authentication and roles
+
+Supabase Auth manages email/password credentials, immediate signup sessions, optional Google sign-in, refresh and logout. Passwords are not duplicated in the application database. Prisma 7's `User` model maps to the existing private `hub_profiles` table, linked to `auth.users`. It includes a unique Auth-derived email, display name, enum-backed roles, default home role and timestamps. Profile reads/writes still use the verified caller's JWT and row-level security, not a privileged Prisma connection.
+
+All eight roles are supported: **Artist, Producer, Sound engineer, Songwriter, DJ, Manager, Label and Music fan**. Signup requires a display name and one or more roles. Select a default home view during signup, edit roles from **My profile & roles**, and switch between selected roles on Home. The switch persists in the database and changes only the home view, without overwriting other profile edits or resetting the player.
+
+Each home links to implemented tools: artists upload demos, producers upload beats, engineers review mixes, songwriters upload guide vocals, DJs build sets using browser-local playlists, managers open assigned projects, labels discover sample artists, and fans explore music. These are personalized entry points, not a marketplace, roster system, public fan-preview service or new permission tiers. A Manager, Label or Sound engineer role never grants access to somebody else's projects. Existing project owner/editor/reviewer/listener membership remains the authority.
+
+### Prototype database setup
+
+The prototype reads the existing root `.env`; no `.env.example` copy is required. Valid Supabase URL/key settings alone do not install the database permissions, RLS or Auth linkage.
+
+If `hub_profiles` was created directly from the current Prisma `User` model, run:
+
+```sh
+npm run db:auth:setup
+```
+
+This uses the configured `DIRECT_URL` (or `DATABASE_URL`) and applies the repeatable [`prisma/setup-auth.sql`](prisma/setup-auth.sql). It installs owner-only profile access, the `auth.users` foreign key, validated signup-profile creation, protected email/timestamps and Auth email synchronization. It preserves existing accounts/data and does not require or invent migration history. Existing accounts without a profile complete onboarding after signing in. For this prototype, turn **Confirm email OFF** in Supabase **Authentication → Sign In / Providers → Email**. Successful registration immediately starts a session; there is no inbox-verification step. Signup checks this setting before creating an account, so an accidentally re-enabled requirement produces an actionable setup error instead of sending confirmation emails. This hosted setting cannot be changed with the app’s publishable key or a normal database schema command.
+
+The setup is auth-only: it does not create the separate private-audio bucket/view or review workspace schema. Those features need their own database setup. Invalid/incompatible existing data causes a rollback with an actionable error, not a reset. Account database errors are shown with **Retry / Sign out**, rather than being mislabeled as missing environment configuration.
+
+### Configure and try authentication
+
+1. Use the existing root `.env` with `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_…`), `DIRECT_URL` and the exact `HACKSTAGE_ORIGIN`. No Auth server secret is needed for signup or account/profile requests. Never overwrite existing credentials or commit them.
+2. In your existing Supabase project, enable email/password authentication and allow `http://localhost:3000/auth/callback` (and your production origin's equivalent). Turn **Confirm email OFF** under **Authentication → Sign In / Providers → Email** for immediate prototype signup. Confirm any previously pending accounts separately in **Authentication → Users**; changing the setting does not reliably activate older accounts. Configure Google separately before setting `SUPABASE_GOOGLE_ENABLED=true`.
+3. For the current Prisma-created prototype table, run `npm run db:auth:setup` as above. For a legacy Hub database, review its original migration history separately; the explicit setup validates the current Prisma-shaped table and does not convert old text-array role columns or reset data.
+4. Choose **Sign in → Create an account**, select **Producer** and **DJ**, choose a home view, and start using the app immediately—no email verification. Switch home views, reload, edit the profile, and sign out. OAuth accounts without onboarding metadata are prompted to create a profile after returning.
+5. In a separate browser profile, sign in as a second account. Confirm the first account's profile, private library and review workspaces do not appear. Changing professional roles must not unlock its projects.
+
+The Auth setup derives email/timestamps from Auth, synchronizes later Auth email changes, validates the default role against selected roles, and leaves review/Storage policies unchanged. Trigger-created signup profiles use only validated onboarding metadata; arbitrary Auth metadata is never a project or staff permission. Handle/public-profile setup, password recovery and the other identity backlog in the handoff are not included in this simple auth flow.
+
+`npm test` includes offline auth-route and role tests. Run `psql -X -v ON_ERROR_STOP=1 -f tests/auth-rls.sql` **only on a disposable local Supabase/test database** after `prisma/setup-auth.sql`. Its assertions cover onboarding, invalid metadata, protected Auth identity, per-user RLS, selected roles and project isolation; all fixture changes roll back. Hosted instant signup, OAuth and the two-account browser flow still need verification with your Auth configuration. Without email confirmation, an address is not proof of ownership; keep this policy scoped to the prototype.
+
 ## Cloud database setup
 
-The database tooling uses Prisma 7. Configure the Supabase URL and publishable key, plus `DIRECT_URL` for migrations, in the root `.env` file. The optional server-side Prisma client also needs `DATABASE_URL`. Never commit credentials.
+The database tooling uses Prisma 7. Configure the Supabase URL and publishable key, plus `DIRECT_URL` for migrations, in the root `.env` file. The optional server-side Prisma client also needs `DATABASE_URL`. Client generation and builds do not require database credentials; database commands prefer `DIRECT_URL` and fall back to `DATABASE_URL`. Never commit credentials.
+
+**Migration prerequisite:** keep/reconcile the original Hub and review migration history before deploying. The role upgrade is not a replacement baseline, and the plugin migration also depends on the review schema. If these earlier migration files were removed locally, resolve that intentionally before running a fresh deployment; do not reset the database, mark missing objects as installed, or apply only the later migrations to an empty database.
 
 ```sh
 npm run db:push
@@ -71,11 +107,11 @@ Mix approval and split sign-offs do **not** authorize publication, licensing, do
 - Versions finalize over existing Storage objects and validated stored size/type/duration metadata. There is no server-side audio decoder/checksum pipeline, general-purpose asset/stem catalog, or restore-old-version action yet.
 - The waveform uses real Web Audio decoding, with bounded downloads and a memory-budget fallback to the exact-time controls. Browser format/CORS failures do not fabricate peaks. No second playback element is introduced.
 - There is no public release, fan preview or licensing action in this workspace. Hosted auth/Storage configuration and the two-browser-profile acceptance demo still require verification against your deployment.
-- The existing Prisma configuration still requires `DIRECT_URL` when generating the client, including during installation/build. This review feature does not change that bootstrap requirement.
+- Prisma client generation/builds work without database credentials. Migration commands still need a configured connection and the original baseline history.
 
 ### Database tests and rollback
 
-`npm test` runs offline domain, playback-transition, real-route/mock-transport and Supabase helper tests. The separate [`tests/review-rls.sql`](tests/review-rls.sql) fixture must be run with `psql -X -v ON_ERROR_STOP=1 -f tests/review-rls.sql` **only against a disposable local Supabase/test database**, after applying both migrations. It inserts synthetic Auth/Storage metadata inside a transaction and rolls everything back. It checks owner/editor/reviewer/listener/outsider/anonymous access, immutable history, version retries/conflicts, timed notes, approvals, split consent and revocation. It does not upload actual audio or test Storage HTTP/signing. A local PostgreSQL run with minimal Auth/Storage stand-ins passed 172 assertions; the fixture is not automatically run by `npm test`. Production HTTP smoke checks with dummy cloud configuration also verified the projects routes, invalid-ID 404, signed-out media 404, missing-session 401, and cross-origin POST rejection. These checks do not replace the hosted two-account browser demo.
+`npm test` runs offline domain, playback-transition, real-route/mock-transport and Supabase helper tests. The separate [`tests/review-rls.sql`](tests/review-rls.sql) fixture must be run with `psql -X -v ON_ERROR_STOP=1 -f tests/review-rls.sql` **only against a disposable local Supabase/test database**, after applying the original Hub/review migrations and the user-role upgrade. It inserts synthetic Auth/Storage metadata inside a transaction and rolls everything back. It checks owner/editor/reviewer/listener/outsider/anonymous access, immutable history, version retries/conflicts, timed notes, approvals, split consent and revocation. It does not upload actual audio or test Storage HTTP/signing. A local PostgreSQL run with minimal Auth/Storage stand-ins passed 172 assertions; the fixture is not automatically run by `npm test`. Production HTTP smoke checks with dummy cloud configuration also verified the projects routes, invalid-ID 404, signed-out media 404, missing-session 401, and cross-origin POST rejection. These checks do not replace the hosted two-account browser demo.
 
 For a production backout, roll back the application first and leave the additive review tables/history in place. Existing owner-only audio routes and the demo catalog remain independent. Do not reset the database, drop shared data, edit an applied migration, or mark it unapplied merely to back out the UI. Export/back up review history and prepare a separately reviewed dependency-ordered removal migration if destructive cleanup is ever required.
 
@@ -88,4 +124,4 @@ npm run build
 npm start
 ```
 
-The test suite checks catalog files, playback order, repeat, shuffle, search, playlist changes, preview persistence, review request validation, waveform peaks, A/B transitions, split rules, and the review API/media authorization boundary using mocked upstream services. `npm run build -- --webpack` is also available when the default Turbopack build cannot bind its CSS worker port in a restricted environment. The Inter typeface is distributed under the license in [public/inter-LICENSE.txt](public/inter-LICENSE.txt).
+The test suite checks signup/profile validation, secure cookies, PKCE, session refresh/logout, account isolation, role-view persistence, catalog files, playback order, repeat, shuffle, search, playlist changes, preview persistence, review request validation, waveform peaks, A/B transitions, split rules, and the review API/media authorization boundary using mocked upstream services. `npm run build -- --webpack` is also available when the default Turbopack build cannot bind its CSS worker port in a restricted environment. The Inter typeface is distributed under the license in [public/inter-LICENSE.txt](public/inter-LICENSE.txt).

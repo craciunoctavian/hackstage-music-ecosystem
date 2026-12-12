@@ -50,10 +50,10 @@ insert into auth.users(id, email, email_confirmed_at, raw_app_meta_data, raw_use
   ('10000000-0000-4000-8000-000000000002', 'review-fixture-b@example.invalid', now(), '{}', '{}', now(), now()),
   ('10000000-0000-4000-8000-000000000003', 'review-fixture-outsider@example.invalid', now(), '{}', '{}', now(), now()),
   ('10000000-0000-4000-8000-000000000004', 'review-fixture-unverified@example.invalid', null, '{}', '{}', now(), now());
-insert into public.hub_profiles(id, display_name, roles) values
-  ('10000000-0000-4000-8000-000000000001', 'Fixture A', array['Artist']),
-  ('10000000-0000-4000-8000-000000000002', 'Fixture B', array['Producer']),
-  ('10000000-0000-4000-8000-000000000003', 'Fixture Outsider', array['Music fan']);
+insert into public.hub_profiles(id, display_name, roles, default_role) values
+  ('10000000-0000-4000-8000-000000000001', 'Fixture A', array['Artist']::public."HubRole"[], 'Artist'),
+  ('10000000-0000-4000-8000-000000000002', 'Fixture B', array['Producer']::public."HubRole"[], 'Producer'),
+  ('10000000-0000-4000-8000-000000000003', 'Fixture Outsider', array['Music fan']::public."HubRole"[], 'Music fan');
 insert into storage.objects(id, bucket_id, name, owner_id, metadata, user_metadata) values
   ('30000000-0000-4000-8000-000000000001', 'hub-audio', '10000000-0000-4000-8000-000000000001/20000000-0000-4000-8000-000000000001.wav', '10000000-0000-4000-8000-000000000001', '{"size":1024,"mimetype":"audio/wav"}', '{"duration":60}'),
   ('30000000-0000-4000-8000-000000000002', 'hub-audio', '10000000-0000-4000-8000-000000000001/20000000-0000-4000-8000-000000000002.wav', '10000000-0000-4000-8000-000000000001', '{"size":1024,"mimetype":"audio/wav"}', '{"duration":"30"}'),

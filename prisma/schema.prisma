@@ -7,15 +7,33 @@ datasource db {
   provider = "postgresql"
 }
 
-// Auth's foreign key, CHECK constraints and RLS are maintained in SQL migrations.
-// Review tables, immutable-history triggers and RPCs are SQL-managed as well.
+// Personalization only: these roles never grant project access.
+enum Role {
+  ARTIST         @map("Artist")
+  PRODUCER       @map("Producer")
+  SOUND_ENGINEER @map("Sound engineer")
+  SONGWRITER     @map("Songwriter")
+  DJ             @map("DJ")
+  MANAGER        @map("Manager")
+  LABEL          @map("Label")
+  MUSIC_FAN      @map("Music fan")
+
+  @@map("HubRole")
+}
+
+// Supabase Auth owns credentials/sessions and the id FK. SQL manages profile
+// validation, auth-derived email/timestamps and RLS, plus the review tables/RPCs.
 // Do not use `prisma db push` with this intentionally partial application model.
-model HubProfile {
+model User {
   id          String   @id @db.Uuid
+  email       String   @unique
   displayName String   @map("display_name")
-  roles       String[]
+  roles       Role[]
+  defaultRole Role     @map("default_role")
   genre       String   @default("")
   bio         String   @default("")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("hub_profiles")
 }

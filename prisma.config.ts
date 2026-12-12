@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { defineConfig, env } from "prisma/config";
+import { defineConfig } from "prisma/config";
 
 export default defineConfig({
     schema: "prisma/schema.prisma",
@@ -7,6 +7,7 @@ export default defineConfig({
         path: "prisma/migrations",
     },
     datasource: {
-        url: env("DIRECT_URL"),
+        // Client generation/builds do not need a live database or credentials.
+        url: process.env.DIRECT_URL?.trim() || process.env.DATABASE_URL?.trim(),
     },
 });

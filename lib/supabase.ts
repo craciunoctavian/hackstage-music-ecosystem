@@ -1,4 +1,4 @@
-import type { Account, AudioRow, Profile } from "./cloud";
+import type { Account, AudioRow, Profile, Role } from "./cloud";
 import { createHash, randomBytes } from "node:crypto";
 
 export class HubError extends Error {
@@ -114,9 +114,10 @@ export class Supabase {
         body?: unknown,
         token?: string,
         prefer?: string,
+        method?: "PATCH",
     ): Promise<T> {
         const response = await fetch(this.config.url + path, {
-            method: body === undefined ? "GET" : "POST",
+            method: method ?? (body === undefined ? "GET" : "POST"),
             cache: "no-store",
             headers: {
                 apikey: this.config.key,
@@ -172,9 +173,25 @@ export class Supabase {
                     );
             }
             if (
-                (path.startsWith("/rest/v1/hub_profiles?") ||
-                    path.startsWith("/rest/v1/hub_audio?")) &&
-                (problem?.code === "PGRST205" || problem?.code === "42P01")
+                path.startsWith("/rest/v1/hub_profiles?") &&
+                ["PGRST205", "42P01", "PGRST204", "42703", "42501"].includes(
+                    problem?.code,
+                )
+            ) {
+                console.error(
+                    "[supabase] Account database setup is incomplete.",
+                    { code: problem.code },
+                );
+                throw new HubError(
+                    503,
+                    "The account database isn’t ready. Run npm run db:auth:setup on the server, then try again.",
+                );
+            }
+            if (
+                path.startsWith("/rest/v1/hub_audio?") &&
+                ["PGRST205", "42P01", "PGRST204", "42703"].includes(
+                    problem?.code,
+                )
             ) {
                 console.error("[supabase] Application schema is missing.", {
                     code: problem.code,
@@ -192,7 +209,7 @@ export class Supabase {
             if (problem?.error_code === "email_not_confirmed")
                 throw new HubError(
                     403,
-                    "Confirm your email before signing in.",
+                    "This account still has a pending email confirmation. An administrator can confirm it in Supabase Authentication → Users.",
                 );
             if (problem?.error_code === "weak_password")
                 throw new HubError(400, "Choose a longer, stronger password.");
@@ -266,7 +283,7 @@ export class Supabase {
         if (!code || !secret)
             throw new HubError(
                 400,
-                "Open the verification link in the browser you used to sign up.",
+                "Complete sign-in in the browser where you started it.",
             );
         this.save(
             await this.request<Tokens>("/auth/v1/token?grant_type=pkce", {
@@ -277,33 +294,48 @@ export class Supabase {
         this.cookie(verifier, "", 0);
     }
 
-    async authenticate(email: string, password: string, register: boolean) {
+    async authenticate(
+        email: string,
+        password: string,
+        register: boolean,
+        profile?: Profile,
+    ) {
         if (
-            !email ||
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
             email.length > 254 ||
             !password ||
             password.length > 1024 ||
             (register && password.length < 8)
         )
             throw new HubError(400, "Enter your email and a valid password.");
+        if (register && !profile)
+            throw new HubError(
+                400,
+                "Enter a display name and select your roles.",
+            );
+        const instantSignupError =
+            "Instant signup requires Confirm email to be OFF in Supabase Authentication → Sign In / Providers → Email.";
+        if (register) {
+            const settings = await this.request<{
+                mailer_autoconfirm: boolean;
+            }>("/auth/v1/settings");
+            if (!settings.mailer_autoconfirm)
+                throw new HubError(503, instantSignupError);
+        }
         const result = register
-            ? await this.request<Tokens>(
-                  "/auth/v1/signup?redirect_to=" +
-                      encodeURIComponent(this.origin + "/auth/callback"),
-                  {
-                      email,
-                      password,
-                      code_challenge: this.challenge(),
-                      code_challenge_method: "s256",
-                  },
-              )
+            ? await this.request<Tokens>("/auth/v1/signup", {
+                  email,
+                  password,
+                  data: profile,
+              })
             : await this.request<Tokens>("/auth/v1/token?grant_type=password", {
                   email,
                   password,
               });
-        if (register && !result.access_token) return { verify: true };
+        if (register && !result.access_token)
+            throw new HubError(503, instantSignupError);
         this.save(result);
-        return { verify: false };
+        return { ok: true };
     }
 
     async signOut() {
@@ -351,7 +383,7 @@ export class Supabase {
 
     async account(user: User, token: string): Promise<Account> {
         const [profile] = await this.request<Profile[]>(
-            "/rest/v1/hub_profiles?select=display_name,roles,genre,bio&id=eq." +
+            "/rest/v1/hub_profiles?select=display_name,roles,default_role,genre,bio&id=eq." +
                 user.id,
             undefined,
             token,
@@ -366,6 +398,27 @@ export class Supabase {
             token,
             "resolution=merge-duplicates,return=minimal",
         );
+    }
+
+    async homeRole(user: User, token: string, role: Role): Promise<Profile> {
+        const query = new URLSearchParams({
+            id: "eq." + user.id,
+            roles: "cs.{" + JSON.stringify(role) + "}",
+            select: "display_name,roles,default_role,genre,bio",
+        });
+        const [profile] = await this.request<Profile[]>(
+            "/rest/v1/hub_profiles?" + query,
+            { default_role: role },
+            token,
+            "return=representation",
+            "PATCH",
+        );
+        if (!profile)
+            throw new HubError(
+                409,
+                "Your selected roles changed. Reload your profile and try again.",
+            );
+        return profile;
     }
 
     async library(token: string) {
