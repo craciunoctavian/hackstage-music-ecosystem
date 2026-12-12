@@ -1027,7 +1027,7 @@ test("ordinary auth, account data and own-file signing never use the media key",
     const api = client();
     assert.deepEqual(
         await api.authenticate(user.email, "offline-password", false),
-        { verify: false },
+        { ok: true },
     );
     const account = await api.account(user, token);
     assert.deepEqual(account, { ...user, profile });

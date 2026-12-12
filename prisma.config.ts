@@ -7,7 +7,7 @@ export default defineConfig({
         path: "prisma/migrations",
     },
     datasource: {
-        // Client generation runs during install, before database setup.
-        url: process.env.DIRECT_URL ?? "",
+        // Client generation/builds do not need a live database or credentials.
+        url: process.env.DIRECT_URL?.trim() || process.env.DATABASE_URL?.trim(),
     },
 });

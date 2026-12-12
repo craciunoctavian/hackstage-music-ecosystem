@@ -9,6 +9,7 @@ import { useAccount } from "./account"
 import { Avatar, Cover, PlayIcon, TrackGrid } from "./tracks"
 import { Button } from "./ui/button"
 import { ReviewProjects } from "./review-projects"
+import { RoleHome } from "./role-home"
 
 function FeaturedProject() {
   const [index, setIndex] = useState(0)
@@ -72,13 +73,47 @@ function ProjectGrid() {
 }
 
 export function Home() {
-  const { recent } = useHub()
-  return <>
-    <FeaturedProject />
-    <section><Heading title="Recently played" href="/recent" /><TrackGrid items={recent.slice(0, 6)} preview /></section>
-    <section><Heading title="Artists to discover" href="/explore" /><ArtistGrid preview /></section>
-    <section><Heading title="Sample projects" href="/projects" /><ProjectGrid /></section>
-  </>
+    const { recent, open } = useHub();
+    const { account } = useAccount();
+    return (
+        <>
+            {account?.profile ? (
+                <RoleHome />
+            ) : (
+                <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/5 p-5">
+                    <div className="max-w-xl space-y-2">
+                        <h2 className="text-xl font-semibold">
+                            Your music, your home
+                        </h2>
+                        <p className="text-sm text-muted-foreground">
+                            {account
+                                ? "Finish your profile to choose a home view for the roles you play in music."
+                                : "Sign in to choose your roles and save your home view. You can explore the demo catalog without an account."}
+                        </p>
+                    </div>
+                    <Button
+                        variant="outline"
+                        onClick={() => open({ kind: "account" })}
+                    >
+                        {account ? "Complete your profile" : "Sign in"}
+                    </Button>
+                </section>
+            )}
+            <FeaturedProject />
+            <section>
+                <Heading title="Recently played" href="/recent" />
+                <TrackGrid items={recent.slice(0, 6)} preview />
+            </section>
+            <section>
+                <Heading title="Artists to discover" href="/explore" />
+                <ArtistGrid preview />
+            </section>
+            <section>
+                <Heading title="Sample projects" href="/projects" />
+                <ProjectGrid />
+            </section>
+        </>
+    );
 }
 
 export function Explore() {

@@ -6,9 +6,10 @@ import { useEffect, useState } from "react"
 import * as Menu from "@radix-ui/react-dropdown-menu"
 import { Bell, ChevronDown, Clapperboard, Compass, Dna, Folder, House, Library, ListMusic,
   LogOut, Menu as MenuIcon, Plus, Search, Settings, Upload, UserRound, Users } from "lucide-react"
+import { homeRole } from "@/lib/roles"
 import { useAccount } from "./account"
 import { useHub } from "./hub-context"
-import { Avatar, Cover } from "./tracks"
+import { Cover } from "./tracks"
 import { Button } from "./ui/button"
 import { Modal } from "./ui/dialog"
 
@@ -32,8 +33,9 @@ function Brand() {
 
 export function Navigation() {
   const { open, playlists, library } = useHub()
-  const { account, configured, signOut } = useAccount()
-  const name = account?.profile?.display_name || account?.email.split("@")[0]
+  const { account, signOut } = useAccount()
+  const name = account?.profile?.display_name || account?.email.split("@")[0] || "Your account"
+  const role = homeRole(account?.profile)
   const path = usePathname()
   const [unread, setUnread] = useState(true)
   const [mobile, setMobile] = useState(false)
@@ -87,19 +89,80 @@ export function Navigation() {
       <button aria-label="Notifications" className="bell" onClick={() => {setUnread(false); open({ kind: "notifications" })}}>
         <Bell size={21} />{unread && <i />}
       </button>
-      {configured && !account ? <button className="sign-in" onClick={() => open({ kind: "account" })}>Sign in</button> : <Menu.Root>
-        <Menu.Trigger aria-label="Account" className="account">
-          {name ? <b className="initial">{name[0].toUpperCase()}</b> : <Avatar id={0} />}
-          <span className="max-w-28 truncate">{name || "Octi"}</span><ChevronDown size={16} />
-        </Menu.Trigger>
-        <Menu.Portal>
-          <Menu.Content align="end" sideOffset={10} className="popup">
-            <Menu.Item onSelect={() => open(account ? { kind: "account" } : { kind: "artist", id: 0 })}><UserRound />My profile</Menu.Item>
-            <Menu.Item onSelect={() => open({ kind: "settings" })}><Settings />Settings</Menu.Item>
-            {account && <Menu.Item onSelect={() => void signOut()}><LogOut />Sign out</Menu.Item>}
-          </Menu.Content>
-        </Menu.Portal>
-      </Menu.Root>}
+      {!account ? (
+          <button
+              className="sign-in"
+              onClick={() => open({ kind: "account" })}
+          >
+              Sign in
+          </button>
+      ) : (
+          <Menu.Root>
+              <Menu.Trigger
+                  aria-label={`Account: ${name}${role ? ", " + role + " home view" : ""}`}
+                  className="account"
+              >
+                  <b className="initial" aria-hidden="true">
+                      {name[0].toUpperCase()}
+                  </b>
+                  <span className="max-w-32 text-left">
+                      <span className="block truncate">{name}</span>
+                      {role && (
+                          <span className="mt-1 block w-fit rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary-light">
+                              {role}
+                          </span>
+                      )}
+                  </span>
+                  <ChevronDown size={16} />
+              </Menu.Trigger>
+              <Menu.Portal>
+                  <Menu.Content
+                      align="end"
+                      sideOffset={10}
+                      className="popup"
+                  >
+                      <Menu.Label className="max-w-64 space-y-2 px-3 py-2">
+                          <p className="truncate text-sm font-semibold">
+                              {name}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                              {account.email}
+                          </p>
+                          {role && (
+                              <p className="text-xs text-primary-light">
+                                  Home view · {role}
+                              </p>
+                          )}
+                      </Menu.Label>
+                      <Menu.Separator className="my-1 h-px bg-white/10" />
+                      <Menu.Item
+                          onSelect={() => open({ kind: "account" })}
+                      >
+                          <UserRound />
+                          Edit profile & roles
+                      </Menu.Item>
+                      {role && (
+                          <Menu.Item asChild>
+                              <Link href="/">
+                                  <House />
+                                  Change home view
+                              </Link>
+                          </Menu.Item>
+                      )}
+                      <Menu.Item
+                          onSelect={() => open({ kind: "settings" })}
+                      >
+                          <Settings />
+                          Settings
+                      </Menu.Item>
+                      <Menu.Item onSelect={() => void signOut()}>
+                          <LogOut />
+                          Sign out
+                      </Menu.Item>
+                  </Menu.Content>
+              </Menu.Portal>
+          </Menu.Root>
+      )}
     </header>
     {mobile && <Modal title="Menu" close={() => setMobile(false)}>{nav}</Modal>}
   </>
