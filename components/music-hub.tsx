@@ -30,9 +30,10 @@ import {
 import {
     createDiscoveryPlayback,
     discoveryHook,
-    isPublicDiscoveryTrack,
+    isPlayableDiscoveryTrack,
     type DiscoveryHook,
 } from "@/lib/discovery-playback";
+import { isDatasetTrack } from "@/lib/dataset-discovery";
 import { useAccount } from "./account";
 import {
     ActionsContext,
@@ -148,9 +149,25 @@ export function MusicHub({ children }: { children: ReactNode }) {
         setHook(null);
     }, []);
 
+    const closeDataset = useCallback(() => {
+        if (!isDatasetTrack(currentTrack.current)) return;
+        cancelSource();
+        autoAdvance.current = true;
+        setQueue(tracks);
+        setOrder(tracks);
+        if (audio.current) {
+            audio.current.pause();
+            audio.current.src = tracks[0].src;
+            audio.current.load();
+        }
+        currentTrack.current = tracks[0];
+        setCurrent(tracks[0]);
+        setPlaying(false);
+    }, [cancelSource]);
+
     const playFullSong = useCallback(
         (track: Track) => {
-            if (!audio.current || !isPublicDiscoveryTrack(track)) return;
+            if (!audio.current || !isPlayableDiscoveryTrack(track)) return;
             cancelSource();
             autoAdvance.current = true;
             currentTrack.current = track;
@@ -167,6 +184,7 @@ export function MusicHub({ children }: { children: ReactNode }) {
 
     useEffect(() => {
         const frame = requestAnimationFrame(() => {
+            setLikes(old => old.filter(id => typeof id !== "string" || !id.startsWith("/__dna/audio/")));
             try {
                 const saved = localStorage.getItem(preferenceKey);
                 if (saved) {
@@ -376,6 +394,10 @@ export function MusicHub({ children }: { children: ReactNode }) {
     }
 
     const like = useStableAction((track: Track) => {
+        if (isDatasetTrack(track)) {
+            setLikes(old => toggleTrack(old, track.id));
+            return;
+        }
         save(toggleTrack(likes, track.id), playlists);
     });
 
@@ -436,8 +458,8 @@ export function MusicHub({ children }: { children: ReactNode }) {
 
     const actions = useMemo(() => ({
         audio, open, like, play, togglePlayback, playHook, stopHook,
-        playFullSong, reviewPlay, stopReview,
-    }), [like, play, togglePlayback, playHook, stopHook, playFullSong, reviewPlay, stopReview]);
+        playFullSong, closeDataset, reviewPlay, stopReview,
+    }), [like, play, togglePlayback, playHook, stopHook, playFullSong, closeDataset, reviewPlay, stopReview]);
 
     // Keep the shell stable too. Context separation alone cannot prevent
     // directly rendered children from updating with their parent.
@@ -463,6 +485,7 @@ export function MusicHub({ children }: { children: ReactNode }) {
                         if (audio.current?.paused) return;
                         setPlaying(true);
                         const track = currentTrack.current;
+                        if (isDatasetTrack(track)) return;
                         setRecent((old) =>
                             old[0]?.id === track.id
                                 ? old

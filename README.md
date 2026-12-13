@@ -9,7 +9,7 @@ A music discovery and collaboration prototype built with Next.js 16, React 19, T
 - **Projects** (`/projects`) includes read-only sample projects and private review workspaces. Sharing a mix makes a version playable by workspace members.
 - **Plugin & Devices** (`/plugin`) lets you pair the Hackstage Studio plugin with a workspace you own and disconnect devices.
 - **Music DNA** (`/music-dna`): browser-based tempo, key, loudness and stereo analysis, reference matching, mix comparison and PDF reports.
-- **Fan Discovery** (`/discover`): short hooks, mood-based recommendations, saves, challenges and a browser-local Fan Passport. Matching is deterministic, not a trained AI model.
+- **Fan Discovery** (`/discover`): automatically selected hooks, playable recommendations, mood search, saves, challenges and a browser-local Fan Passport.
 - **Connect** (`/connect`): opt-in, administrator-approved professional listings, introduction requests, accepted conversations (`/messages`) and in-app alerts (`/alerts`).
 - **Accounts:** eight professional/fan roles with personalized home views. Roles never grant access to another user's projects.
 
@@ -23,6 +23,14 @@ npm run dev
 ```
 
 Open [localhost:3000](http://localhost:3000). The listening demo needs no API keys or external services. Catalog profiles are fictional and audio is synthesized. Likes, playlists and discovery activity stay in this browser; local audio previews disappear on reload.
+
+## Fan Discovery analysis
+
+The public feed uses Music DNA to compare pulse, spectral balance, rhythmic activity and average level. Saves and completed previews boost similar tracks. Dismissals reduce their rank. A preview start alone has no effect, and repeat listening is capped at two completions per song. Mood and genre filters use editorial tags.
+
+The detector scores 15–30 second windows using sustained energy, repeated spectral patterns, rhythmic activity and nearby section changes. It favors lengths close to eight-beat multiples and refines the start near a transient. The result is a highlight estimate and can differ from a sung chorus. The waveform comes from that excerpt.
+
+`npm run dev` and `npm run build` check the public MP3s and analysis code against `lib/discovery-index.json`. The checked-in index lets unchanged builds run without Python. After adding or replacing public audio, run `npm run dna:discovery` and commit the updated index. Regeneration uses `.venv-dna/bin/python` or `DNA_PYTHON` with NumPy, SoundFile (0.12 or newer) and soxr. Add new public tracks to `lib/music.ts` and their editorial tags to `lib/discovery.ts`. Private recordings, uploads and review mixes stay out of this index.
 
 ## Private mix review
 
@@ -54,7 +62,9 @@ Connect listings require administrator approval. Messages are text-only; accepti
 
 ## Optional Music DNA tools
 
-For a private local dataset, put recordings in `dataset/` (never `public/`), run `npm run build`, then `npm run dna:local`. Open [localhost:3037/music-dna?dataset=local](http://localhost:3037/music-dna?dataset=local); keep this launcher local to your computer.
+For a private local dataset, put recordings in `dataset/` (never `public/`), run `npm run build`, then `npm run dna:local`. Open [Music DNA](http://localhost:3037/music-dna?dataset=local) or [Fan Discovery](http://localhost:3037/discover?dataset=local) on the same computer.
+
+Run `npm run dna:index` with the Python environment below to cache Music DNA, waveforms and hooks without preparing stems. Click **Refresh** in Discovery after adding recordings. The browser analyzes uncached tracks one at a time. Local saves last until reload. Private recordings stay out of public links and Fan Passport.
 
 Cached analysis and Demucs stems require a Python virtual environment at `.venv-dna` with [these dependencies](scripts/requirements-dna.txt), then `npm run dna:prepare`. First use downloads model weights; recordings and derived files are Git-ignored.
 

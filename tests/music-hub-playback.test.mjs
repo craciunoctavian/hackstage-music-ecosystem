@@ -90,13 +90,14 @@ const hooks = registerHooks({
         return nextLoad(url, context);
     },
 });
-let MusicHub, RenderHub, subscriptions, ActionsContext, Player, tracks;
+let MusicHub, RenderHub, subscriptions, ActionsContext, Player, tracks, datasetSong;
 try {
     ({ MusicHub } = await import("../components/music-hub.tsx"));
     ({ MusicHub: RenderHub } = await import(renderURL));
     subscriptions = await import("../components/hub-context.ts");
     ({ ActionsContext } = subscriptions);
     ({ tracks } = await import("../lib/music.ts"));
+    ({ datasetSong } = await import("../lib/dataset-discovery.ts"));
     ({ Player } = await import(stubs.get("./player").url));
 } finally {
     hooks.deregister();
@@ -460,6 +461,32 @@ for (const pending of [false, true]) {
         assertOutput(h, 0.57);
     });
 }
+
+test("leaving the local dataset releases private playback and keeps recent history public", async (t) => {
+    const { default: index } = await import("../lib/discovery-index.json", { with: { type: "json" } });
+    const h = setup(t);
+    const { track, hook } = datasetSong({
+        title: "Test", src: "/__dna/audio/" + "f".repeat(64), role: "Song",
+        duration: tracks[0].duration, discovery: index.entries[0],
+    });
+    const recent = h.hub.recent;
+    h.hub.playHook(track, hook.start, hook.duration);
+    h.render();
+    h.audio.metadata(track.duration);
+    h.render();
+    assert.equal(h.hub.current, track);
+    assert.equal(h.audio.currentTime, hook.start);
+    h.hub.playFullSong(track);
+    h.render();
+    assert.equal(h.audio.currentTime, 0);
+    assert.deepEqual(h.hub.recent, recent);
+    h.hub.closeDataset();
+    h.render();
+    assert.equal(h.audio.paused, true);
+    assert.equal(h.hub.current, tracks[0]);
+    assert.deepEqual(h.hub.queue, tracks);
+    assert.deepEqual(h.hub.recent, recent);
+});
 
 test("ordinary skips, natural endings and repeat use the installed queue", (t) => {
     const h = setup(t);

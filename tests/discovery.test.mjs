@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { dnaSimilarity, detectHook, discoveryProfile } from "../lib/dna/discovery.ts";
+import { analyze } from "../lib/dna/signal.ts";
+import index from "../lib/discovery-index.json" with { type: "json" };
 import { registerHooks } from "node:module";
 import { extname } from "node:path";
 import { artists, tracks } from "../lib/music.ts";
@@ -89,7 +93,7 @@ test("catalog contains exactly the nine public synthetic demos and valid bounded
         tracks.map((track) => track.id),
     );
     for (const item of discoveryCatalog) {
-        const { track, hook, features } = item;
+        const { track, hook, dna } = item;
         assert.equal(track, tracks[track.id]);
         assert.ok(Number.isInteger(track.id));
         assert.equal(track.src, `/audio/${track.id}.mp3`);
@@ -104,18 +108,62 @@ test("catalog contains exactly the nine public synthetic demos and valid bounded
         assert.doesNotMatch(item.description, /unreleased|exclusive|gated/i);
         assert.equal(typeof item.emerging, "boolean");
         assert.equal(typeof item.preview, "boolean");
-        assert.ok(Number.isInteger(hook.start) && hook.start >= 0);
+        assert.ok(Number.isFinite(hook.start) && hook.start >= 0);
         assert.ok(hook.duration >= 15 && hook.duration <= 30);
         assert.ok(hook.start + hook.duration <= track.duration);
-        assert.deepEqual(Object.keys(features).sort(), [
-            "acousticness",
-            "danceability",
-            "energy",
-            "warmth",
-        ]);
-        for (const value of Object.values(features))
-            assert.ok(Number.isFinite(value) && value >= 0 && value <= 1);
+        const digest = createHash("sha256").update(readFileSync("public" + track.src)).digest("hex");
+        assert.equal(index.entries[track.id].digest, digest);
+        assert.equal(hook, dna.hook);
+        assert.equal(dna.bands.length, 7);
+        assert.ok(Math.abs(dna.bands.reduce((a,b) => a+b, 0) - 1) < .001);
+        assert.ok(dna.waveform.length === 112 && Math.max(...dna.waveform) === 100);
+        assert.ok(dna.waveform.every(value => Number.isInteger(value) && value >= 0 && value <= 100));
+        assert.ok(Number.isFinite(dna.rms) && Number.isFinite(dna.motion));
+        assert.equal(dnaSimilarity(dna, dna), 1);
     }
+});
+
+test("automatic selection finds sustained audio, moves with it, and ignores isolated peaks", () => {
+    const rate = 16000;
+    for (const start of [10, 35]) {
+        const samples = new Float32Array(70 * rate);
+        samples[rate * 3] = 1;
+        for (let i = rate * start; i < rate * (start + 25); i++)
+            samples[i] = Math.sin(i * 2 * Math.PI * 220 / rate) * (i % 8000 < 2000 ? .35 : .18);
+        const dna = analyze(samples, undefined, rate);
+        const profile = discoveryProfile(dna, samples);
+        assert.ok(profile.hook.start >= start - 1.25);
+        assert.ok(profile.hook.start + profile.hook.duration <= start + 26.25);
+        assert.deepEqual(profile.hook, discoveryProfile(dna, samples).hook);
+        assert.equal(profile.tempo, dna.tempo);
+        assert.ok(profile.bands[2] > .95);
+    }
+});
+
+test("unknown pulse, minimum duration and unavailable signals have safe boundaries", () => {
+    const samples = Float32Array.from({ length: 15 * 16000 }, (_, i) => .2 * Math.sin(i * .05));
+    const dna = analyze(samples, undefined, 16000);
+    assert.deepEqual(detectHook({ ...dna, tempo: null }), { start: 0, duration: 15 });
+    assert.throws(() => detectHook({ ...dna, duration: 14.99 }), /15 seconds/);
+    assert.throws(() => analyze(new Float32Array(samples.length), undefined, 16000), /usable signal/);
+    const profile = discoveryProfile(dna, samples);
+    assert.equal(dnaSimilarity({ ...profile, tempo: null }, profile), 1);
+    assert.equal(dnaSimilarity({ ...profile, tempo: 80 }, { ...profile, tempo: 160 }), 1);
+});
+
+test("only paired completions personalize, replays cap and dismissals override history", () => {
+    const listen = (id, trackId) => [event(id + "-s", "hook_start", trackId), event(id + "-c", "hook_complete", trackId)];
+    const first = listen("a", 0);
+    assert.deepEqual(rank({ events: [first[0]] }), rank());
+    assert.deepEqual(rank({ events: [first[1]] }), rank());
+    assert.deepEqual(rank({ events: first.toReversed() }), rank());
+    const personalized = rank({ events: first });
+    assert.equal(ids(personalized)[0], 3);
+    assert.match(personalized[0].reason, /hooks you finished/i);
+    assert.deepEqual(rank({ events: first, skippedIds: [0] }), rank({ skippedIds: [0] }));
+    const history = [...first, ...listen("b", 0), ...listen("c", 1)];
+    assert.deepEqual(rank({ events: [...history, ...listen("d", 0)] }), rank({ events: history }));
+    assert.deepEqual(rank({ events: listen("e", "blob:local") }), rank());
 });
 
 test("UI presets, genre options, communities and two challenges are concrete catalog metadata", () => {
@@ -299,29 +347,29 @@ test("follow signals include collaborators and truthful credit-based reasons", (
     );
 });
 
-test("saves personalize by curated feature similarity, not just genre or catalog order", () => {
+test("saves rank the nearest measured DNA across genres", () => {
     const energetic = rank({ savedIds: [2] });
     const quiet = rank({ savedIds: [4] });
-    assert.equal(energetic[0].song.track.id, 3);
-    assert.equal(quiet[0].song.track.id, 5);
+    assert.equal(energetic[0].song.track.id, 8);
+    assert.equal(quiet[0].song.track.id, 0);
     assert.notEqual(energetic[0].song.genre, song(2).genre);
     assert.notEqual(quiet[0].song.genre, song(4).genre);
     assert.match(
         energetic[0].reason,
-        /similar curated features to your saved demos/i,
+        /similar Music DNA to your saved tracks/i,
     );
     assert.match(
         quiet[0].reason,
-        /similar curated features to your saved demos/i,
+        /similar Music DNA to your saved tracks/i,
     );
     assert.deepEqual(rank({ savedIds: [2, 2, ...badIds] }), energetic);
 });
 
 test("skips negatively weight similar features and override contradictory saves", () => {
     const result = rank({ skippedIds: [2] });
-    assert.equal(result[0].song.track.id, 4);
-    assert.ok(ids(result).indexOf(4) < ids(result).indexOf(3));
-    assert.match(result[0].reason, /skipped demos' curated features/);
+    assert.equal(result[0].song.track.id, 5);
+    assert.ok(ids(result).indexOf(5) < ids(result).indexOf(8));
+    assert.match(result[0].reason, /adjusted for tracks you dismissed/i);
     assert.deepEqual(rank({ savedIds: [2], skippedIds: [2] }), result);
     assert.deepEqual(rank({ skippedIds: [2, 2, ...badIds] }), result);
     assert.notDeepEqual(ids(rank({ savedIds: [2] })), ids(result));
@@ -355,7 +403,7 @@ test("ranking ignores popularity fields and never reads randomness or wall-clock
             item.track.followers = 1_000_000 * index;
         }
         assert.deepEqual(rank(), before);
-        assert.equal(rank({ savedIds: [2] })[0].song.track.id, 3);
+        assert.equal(rank({ savedIds: [2] })[0].song.track.id, 8);
     } finally {
         Math.random = random;
         Date.now = now;

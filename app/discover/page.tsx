@@ -1,3 +1,4 @@
+import { Suspense } from "react"
 import type { Metadata } from "next"
 import { FanDiscovery } from "@/components/fan-discovery"
 import "@/components/discovery.css"
@@ -8,5 +9,5 @@ export const metadata: Metadata = {
 }
 
 export default function DiscoverPage() {
-  return <FanDiscovery />
+  return <Suspense fallback={<p>Loading Fan Discovery…</p>}><FanDiscovery /></Suspense>
 }

@@ -1,5 +1,6 @@
 import type { Track } from "../music"
 import type { VocalFeatures } from "./vocal"
+import type { DiscoveryProfile } from "./discovery"
 import type { Dna } from "./signal"
 import { wav } from "./audio"
 
@@ -36,6 +37,17 @@ async function decode(track: Track, signal: AbortSignal, rate: number) {
 }
 
 type Stems = { center: ArrayBuffer; backing: ArrayBuffer }
+// The local launcher may have newly added files without a disk index.
+export async function processDatasetHook(src: string, signal: AbortSignal) {
+  if (!/^\/__dna\/audio\/[a-f0-9]{64}$/.test(src)) throw new Error("Invalid dataset file")
+  const buf = await decode({ src, id: src, duration: 0, credits: [], title: "", cover: "" }, signal, 44100)
+  const left = buf.getChannelData(0).slice()
+  const right = buf.numberOfChannels > 1 ? buf.getChannelData(1).slice() : undefined
+  const discovery = await runJob<DiscoveryProfile>({ left, right, rate: buf.sampleRate, discovery: true },
+    right ? [left.buffer, right.buffer] : [left.buffer], signal)
+  return { duration: buf.duration, discovery }
+}
+
 export async function processTrack(track: Track, signal: AbortSignal, split?: false): Promise<Dna>
 export async function processTrack(track: Track, signal: AbortSignal, split: true): Promise<Stems>
 export async function processTrack(track: Track, signal: AbortSignal, split = false) {

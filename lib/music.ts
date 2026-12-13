@@ -77,7 +77,7 @@ export function toggleTrack(ids: TrackId[], id: TrackId) {
 
 export function trackSource(track: Track) {
   if (track.reviewProjectId) return track.src.startsWith("/api/review/stem/") ? "stem" : "mix"
-  if (track.src.startsWith("blob:")) return "local"
+  if (track.src.startsWith("blob:") || track.src.startsWith("/__dna/audio/")) return "local"
   if (track.src.startsWith("/api/audio/")) return "private"
   return "catalog"
 }

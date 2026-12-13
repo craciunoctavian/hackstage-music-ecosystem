@@ -15,6 +15,7 @@ export interface HubActions {
   togglePlayback: () => void
   playHook: (track: Track, start: number, duration: number) => void
   stopHook: () => void
+  closeDataset: () => void
   playFullSong: (track: Track) => void
   audio: RefObject<HTMLAudioElement | null>
   reviewPlay: (track: Track, options?: ReviewPlaybackOptions) => void

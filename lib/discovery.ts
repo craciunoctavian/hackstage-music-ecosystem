@@ -1,25 +1,23 @@
 import { artists, tracks, type Track } from "./music";
 
+import index from "./discovery-index.json" with { type: "json" };
+import { dnaSimilarity, type DiscoveryProfile } from "./dna/discovery";
+
 export type DiscoverySong = {
     track: Track;
     genre: string;
     moods: string[];
     description: string;
     community: string;
-    hook: { start: number; duration: number };
-    features: {
-        energy: number;
-        warmth: number;
-        danceability: number;
-        acousticness: number;
-    };
+    hook: DiscoveryProfile["hook"];
+    dna: DiscoveryProfile;
     emerging: boolean;
     preview: boolean;
 };
 
 // Editorial metadata for synthetic public demos, never uploads or review/library tracks.
 // `emerging` is a demo curation badge; `preview` showcases an already-public asset.
-export const discoveryCatalog: DiscoverySong[] = [
+const editorial = [
     {
         track: tracks[0],
         genre: "Electronica",
@@ -27,13 +25,6 @@ export const discoveryCatalog: DiscoverySong[] = [
         description:
             "Synthetic public demo: glassy pulses for a reflective night drive.",
         community: "Night Shift",
-        hook: { start: 32, duration: 24 },
-        features: {
-            energy: 0.64,
-            warmth: 0.4,
-            danceability: 0.68,
-            acousticness: 0.12,
-        },
         emerging: false,
         preview: true,
     },
@@ -44,13 +35,6 @@ export const discoveryCatalog: DiscoverySong[] = [
         description:
             "Synthetic public demo: warm low-end and an unhurried late-night groove.",
         community: "Low Light",
-        hook: { start: 41, duration: 22 },
-        features: {
-            energy: 0.35,
-            warmth: 0.84,
-            danceability: 0.55,
-            acousticness: 0.3,
-        },
         emerging: true,
         preview: false,
     },
@@ -61,13 +45,6 @@ export const discoveryCatalog: DiscoverySong[] = [
         description:
             "Synthetic public demo: bright layers over a buoyant dancefloor pulse.",
         community: "Dancefloor Lab",
-        hook: { start: 48, duration: 30 },
-        features: {
-            energy: 0.89,
-            warmth: 0.58,
-            danceability: 0.96,
-            acousticness: 0.06,
-        },
         emerging: false,
         preview: true,
     },
@@ -78,13 +55,6 @@ export const discoveryCatalog: DiscoverySong[] = [
         description:
             "Synthetic public demo: retro synths and forward motion after dark.",
         community: "Night Shift",
-        hook: { start: 28, duration: 25 },
-        features: {
-            energy: 0.84,
-            warmth: 0.35,
-            danceability: 0.82,
-            acousticness: 0.04,
-        },
         emerging: true,
         preview: false,
     },
@@ -95,13 +65,6 @@ export const discoveryCatalog: DiscoverySong[] = [
         description:
             "Synthetic public demo: spacious, softly textured tones for quiet focus.",
         community: "Quiet Spaces",
-        hook: { start: 36, duration: 20 },
-        features: {
-            energy: 0.15,
-            warmth: 0.62,
-            danceability: 0.15,
-            acousticness: 0.78,
-        },
         emerging: true,
         preview: false,
     },
@@ -112,13 +75,6 @@ export const discoveryCatalog: DiscoverySong[] = [
         description:
             "Synthetic public demo: intimate pop textures with a wistful edge.",
         community: "Bedroom Pop",
-        hook: { start: 52, duration: 23 },
-        features: {
-            energy: 0.32,
-            warmth: 0.67,
-            danceability: 0.35,
-            acousticness: 0.55,
-        },
         emerging: false,
         preview: true,
     },
@@ -129,13 +85,6 @@ export const discoveryCatalog: DiscoverySong[] = [
         description:
             "Synthetic public demo: a restrained, repeating electronic pattern.",
         community: "Night Shift",
-        hook: { start: 44, duration: 18 },
-        features: {
-            energy: 0.6,
-            warmth: 0.32,
-            danceability: 0.65,
-            acousticness: 0.15,
-        },
         emerging: false,
         preview: false,
     },
@@ -146,13 +95,6 @@ export const discoveryCatalog: DiscoverySong[] = [
         description:
             "Synthetic public demo: a warm, close-up soul groove with organic textures.",
         community: "Low Light",
-        hook: { start: 38, duration: 21 },
-        features: {
-            energy: 0.3,
-            warmth: 0.96,
-            danceability: 0.42,
-            acousticness: 0.82,
-        },
         emerging: true,
         preview: false,
     },
@@ -163,17 +105,17 @@ export const discoveryCatalog: DiscoverySong[] = [
         description:
             "Synthetic public demo: hopeful indie-pop color and a sunny rhythmic lift.",
         community: "Bedroom Pop",
-        hook: { start: 45, duration: 15 },
-        features: {
-            energy: 0.68,
-            warmth: 0.86,
-            danceability: 0.7,
-            acousticness: 0.72,
-        },
         emerging: true,
         preview: false,
     },
 ];
+
+const profiles: Record<string, DiscoveryProfile> = index.entries;
+export const discoveryCatalog: DiscoverySong[] = editorial.map(item => {
+    const dna = profiles[item.track.id];
+    if (!dna) throw new Error("Missing public Music DNA. Run npm run dna:discovery.");
+    return { ...item, dna, hook: dna.hook };
+});
 
 export const moodPresets: string[] = [
     "driving alone at night",
@@ -213,12 +155,6 @@ const publicIds = new Set(discoveryCatalog.map((song) => song.track.id));
 const publicArtistIds = new Set(
     discoveryCatalog.flatMap((song) => song.track.credits),
 );
-const featureNames = [
-    "energy",
-    "warmth",
-    "danceability",
-    "acousticness",
-] as const;
 const maxEvents = 1000;
 const maxConcerts = 50;
 
@@ -400,24 +336,31 @@ export type DiscoveryRankOptions = {
     skippedIds: number[];
     followedArtistIds: number[];
     mode: "for-you" | "emerging" | "previews";
+    events?: DiscoveryEvent[];
 };
 export type DiscoveryMatch = { song: DiscoverySong; reason: string };
 
-function similarity(a: DiscoverySong, b: DiscoverySong) {
-    return (
-        1 -
-        featureNames.reduce(
-            (distance, key) =>
-                distance + Math.abs(a.features[key] - b.features[key]),
-            0,
-        ) /
-            featureNames.length
-    );
+// A start alone is neutral. Only pair completions with earlier starts in
+// this account's retained history. Cap replays and ignore explicit dislikes.
+function listeningReferences(events: DiscoveryEvent[], excluded: number[]) {
+    const pending = new Set<number>();
+    const weights = new Map<number, number>();
+    for (const { trackId, type } of parseDiscoveryState({ version: 1, events }).events) {
+        if (excluded.includes(trackId)) continue;
+        if (type === "hook_start") pending.add(trackId);
+        if (type === "hook_complete" && pending.delete(trackId))
+            weights.set(trackId, Math.min(2, (weights.get(trackId) ?? 0) + 1));
+    }
+    return discoveryCatalog.flatMap(song => {
+        const weight = weights.get(Number(song.track.id));
+        return weight ? [{ song, weight }] : [];
+    });
 }
+
 function averageSimilarity(song: DiscoverySong, references: DiscoverySong[]) {
     return references.length
         ? references.reduce(
-              (total, reference) => total + similarity(song, reference),
+              (total, reference) => total + dnaSimilarity(song.dna, reference.dna),
               0,
           ) / references.length
         : 0;
@@ -431,6 +374,7 @@ export function rankDiscovery({
     skippedIds,
     followedArtistIds,
     mode,
+    events = [],
 }: DiscoveryRankOptions): DiscoveryMatch[] {
     if (
         typeof query !== "string" ||
@@ -452,6 +396,8 @@ export function rankDiscovery({
     const negative = discoveryCatalog.filter((song) =>
         skipped.includes(song.track.id as number),
     );
+    const heard = listeningReferences(events, [...saved, ...skipped]);
+    const totalWeight = heard.reduce((total, ref) => total + ref.weight, 0);
     const needle = normalize(query);
     if (query.trim() && !needle) return [];
     const activeMoods = needle
@@ -547,9 +493,17 @@ export function rankDiscovery({
             score +=
                 4 * positiveSimilarity - 5 * averageSimilarity(song, negative);
             if (positiveSimilarity >= 0.7)
-                reasons.push("Similar curated features to your saved demos");
+                reasons.push("Similar Music DNA to your saved tracks");
             if (negative.length)
-                reasons.push("Adjusted using skipped demos' curated features");
+                reasons.push("Adjusted for tracks you dismissed");
+            if (totalWeight) {
+                const affinity = heard.reduce((sum, ref) =>
+                    sum + ref.weight * dnaSimilarity(song.dna, ref.song.dna), 0) / totalWeight;
+                const replay = heard.some(ref => ref.song === song);
+                score += 1.5 * (affinity - 0.7) - (replay ? 0.8 : 0);
+                if (!replay && affinity >= 0.8)
+                    reasons.push("Similar to hooks you finished");
+            }
             if (mode === "emerging")
                 reasons.push("Emerging demo curation badge");
             if (mode === "previews")

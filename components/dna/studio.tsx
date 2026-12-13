@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import {
   FolderOpen,
@@ -159,6 +160,9 @@ export function Studio() {
         credits: [],
         duration: 0,
       })
+      // A Discovery selection is carried in this tab, never in the URL.
+      if (active.startsWith("/__dna/") && !refresh)
+        catalog.sort((a, b) => Number(b.src === active) - Number(a.src === active))
       if (!t.signal.aborted)
         await load(
           catalog.map((f) => ({
@@ -187,7 +191,8 @@ export function Studio() {
       if (requested) {
         if (source) void load([{ track: source, role: typeof source.id === "number" ? "Demo" : "Song" }])
         else setWarnings(["Track unavailable. Select it from the library once it has loaded."])
-      } else if (localFolder && !entries.some((x) => x.track.src.startsWith("/__dna/"))) {
+      } else if (localFolder && (!entries.some((x) => x.track.src.startsWith("/__dna/")) ||
+        (active.startsWith("/__dna/") && !entries.some(x => x.track.src === active)))) {
         void localCatalog()
       } else if (!entries.length) {
         const recent = library.find((t) => t.src === current.src)
@@ -244,6 +249,7 @@ export function Studio() {
           </span>
         </div>
         <div className="dn-actions">
+          {localFolder && <Link className="dn-btn" href="/discover?dataset=local"><AudioLines /> Discovery</Link>}
           {localFolder && (
             <button
               className="dn-btn"

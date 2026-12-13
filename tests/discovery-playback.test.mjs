@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { extname } from "node:path";
-import { tracks } from "../lib/music.ts";
+import { catalogPreferences, tracks, trackSource } from "../lib/music.ts";
+import index from "../lib/discovery-index.json" with { type: "json" };
 
 // Use the same dependency-free TS resolution as the review playback tests.
 const hooks = registerHooks({
@@ -21,6 +22,8 @@ const hooks = registerHooks({
     },
 });
 let createDiscoveryPlayback,
+    datasetSong,
+    rankDataset,
     discoveryHook,
     isPublicDiscoveryTrack,
     switchReviewAudio;
@@ -28,6 +31,7 @@ try {
     ({ createDiscoveryPlayback, discoveryHook, isPublicDiscoveryTrack } =
         await import("../lib/discovery-playback.ts"));
     ({ switchReviewAudio } = await import("../lib/review-playback.ts"));
+    ({ datasetSong, rankDataset } = await import("../lib/dataset-discovery.ts"));
 } finally {
     hooks.deregister();
 }
@@ -120,6 +124,75 @@ function playingHook(t, start = 32, duration = 24) {
     result.audio.metadata(tracks[0].duration);
     return result;
 }
+
+function localFile(id, role = "Reference") {
+    return {
+        src: "/__dna/audio/" + String(id).repeat(64),
+        title: "Piesă_" + id,
+        role,
+        duration: tracks[id].duration,
+        discovery: index.entries[id],
+    };
+}
+
+test("local hooks require a valid entry and never become public catalog tracks", (t) => {
+    const { audio, playback } = setup(t);
+    const file = localFile(0);
+    for (const change of [
+        { src: "blob:private" }, { src: "/api/audio/private" },
+        { src: file.src + "/other" }, { duration: 10 }, { duration: NaN },
+        { role: "Stem" }, { discovery: { ...file.discovery, bands: [] } },
+    ]) assert.equal(datasetSong({ ...file, ...change }), null);
+    const { track, hook } = datasetSong(file);
+    assert.equal(trackSource(track), "local");
+    assert.equal(isPublicDiscoveryTrack(track), false);
+    assert.equal(discoveryHook({ ...track }, hook.start, hook.duration), null);
+    assert.equal(playback.playFullSong({ ...track }), false);
+    const range = playback.playHook(track, hook.start, hook.duration);
+    audio.metadata(track.duration);
+    assert.equal(audio.src, file.src);
+    assert.equal(audio.currentTime, hook.start);
+    audio.currentTime = range.end;
+    audio.emit("timeupdate");
+    assert.equal(audio.paused, true);
+    assert.equal(playback.playFullSong(track), true);
+    assert.equal(audio.currentTime, 0);
+    assert.deepEqual(catalogPreferences([track.id, 0], [{ name: "Mix", ids: [track.id] }], true),
+        { likes: [0], playlists: [{ name: "Mix", ids: [] }] });
+});
+
+test("dataset search, filters and listening feedback use the local Music DNA", () => {
+    const song = datasetSong(localFile(0, "Song"));
+    const beat = datasetSong(localFile(1, "Beat"));
+    const similar = datasetSong({ ...localFile(3), duration: song.track.duration, discovery: song.dna });
+    const recordings = [song, beat, similar];
+    const rank = (filter, query, likes = [], skipped = [], heard = []) =>
+        rankDataset(recordings, filter, query, likes, skipped, heard);
+    assert.deepEqual(rank("All", "piesa_1"), [beat]);
+    assert.deepEqual(rank("Beat", String(beat.dna.tempo)), [beat]);
+    assert.deepEqual(rank("Reference", ""), [similar]);
+    assert.deepEqual(rank("Saved", "", [song.track.id]), [song]);
+    assert.equal(rank("All", "", [song.track.id])[0], similar);
+    assert.equal(rank("All", "", [], [], [song.track.id])[0], similar);
+    assert.deepEqual(rank("All", "", [], [song.track.id]), [beat, similar]);
+});
+
+test("every automatically selected preview starts and stops at its measured boundaries", (t) => {
+    const { audio, playback, errors } = setup(t);
+    for (const track of tracks) {
+        const { start, duration } = index.entries[track.id].hook;
+        const hook = playback.playHook(track, start, duration);
+        assert.deepEqual(hook, { trackId: track.id, start, end: start + duration });
+        audio.metadata(track.duration);
+        assert.equal(audio.currentTime, start);
+        assert.equal(audio.paused, false);
+        audio.currentTime = hook.end + 0.1;
+        audio.emit("timeupdate");
+        assert.equal(audio.paused, true);
+        assert.equal(audio.currentTime, hook.end);
+    }
+    assert.deepEqual(errors, []);
+});
 
 test("only actual public catalog identities are accepted; IDs and public-looking copies grant nothing", (t) => {
     const { audio, playback } = setup(t);

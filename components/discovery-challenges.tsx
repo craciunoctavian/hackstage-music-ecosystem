@@ -62,7 +62,7 @@ export function DiscoveryChallenges({ state, onVote, onPreview, activeTrackId, p
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-medium text-primary-light">Option {index + 1} · {song.genre}</p>
                       <h4 className="break-words text-sm font-semibold">{song.track.title}</h4>
-                      <p className="text-xs text-muted-foreground">{artists[song.track.credits[0]].name} · {song.hook.duration}s preview</p>
+                      <p className="text-xs text-muted-foreground">{artists[song.track.credits[0]].name} · {Math.round(song.hook.duration)}s preview</p>
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">

@@ -1,3 +1,4 @@
+import { isDatasetTrack } from "./dataset-discovery";
 import { tracks, type Track, type TrackId } from "./music";
 
 export type DiscoveryHook = { trackId: TrackId; start: number; end: number };
@@ -10,13 +11,17 @@ export function isPublicDiscoveryTrack(track: Track) {
     );
 }
 
+export function isPlayableDiscoveryTrack(track: Track) {
+    return isPublicDiscoveryTrack(track) || isDatasetTrack(track);
+}
+
 export function discoveryHook(
     track: Track,
     start: number,
     duration: number,
 ): DiscoveryHook | null {
     if (
-        !isPublicDiscoveryTrack(track) ||
+        !isPlayableDiscoveryTrack(track) ||
         !Number.isFinite(track.duration) ||
         !Number.isFinite(start) ||
         !Number.isFinite(duration) ||
@@ -300,7 +305,7 @@ export function createDiscoveryPlayback(
             return true;
         },
         playFullSong(track: Track) {
-            if (!isPublicDiscoveryTrack(track)) return false;
+            if (!isPlayableDiscoveryTrack(track)) return false;
             start(track, null);
             return true;
         },

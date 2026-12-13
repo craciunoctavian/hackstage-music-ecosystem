@@ -44,7 +44,7 @@ async function register(path) {
   files.set(src, { path, type: types[ext.toLowerCase()], size: info.size, modified: info.mtimeMs })
   return { src, title: basename(path, ext), size: info.size }
 }
-async function catalog() {
+async function catalog(discoveryOnly = false) {
   const list = []
   const nextFiles = new Set()
   if (!(await lstat(folder)).isDirectory()) throw new Error("Expected a local dataset directory")
@@ -59,6 +59,11 @@ async function catalog() {
     const { modified } = files.get(track.src)
     const index = await metadata(join(".music-dna", "index", de.name + ".json"))
     if (index?.version === 2 && index.size === track.size && index.mtimeMs === modified) track.dna = index.dna
+    if (discoveryOnly) {
+      list.push({ src: track.src, title: track.title, role, duration: track.dna?.duration,
+        discovery: track.dna && index.discoveryVersion === 1 ? index.discovery : undefined })
+      continue
+    }
     const profile = await metadata(join(dir, "profile.json"))
     if (profile?.version === 1 && profile.size === track.size && profile.modified === Math.floor(modified)) {
       track.voice = profile.voice
@@ -76,7 +81,7 @@ async function catalog() {
     }
     list.push({ ...track, role })
   }
-  for (const src of files.keys()) if (!nextFiles.has(src)) files.delete(src)
+  if (!discoveryOnly) for (const src of files.keys()) if (!nextFiles.has(src)) files.delete(src)
   const order = ["Song", "Reference", "Beat"]
   return list.sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role) || a.title.localeCompare(b.title))
 }
@@ -100,9 +105,9 @@ const server = createServer(async (req, res) => {
       (req.headers.origin && req.headers.origin !== origin)
     )
       return deny(res, 403)
-    if (req.url === "/__dna/catalog" && req.method === "POST" && req.headers.origin === origin) {
+    if (["/__dna/catalog", "/__dna/discovery"].includes(req.url) && req.method === "POST" && req.headers.origin === origin) {
       res.setHeader("Content-Type", "application/json")
-      return res.end(JSON.stringify(await catalog()))
+      return res.end(JSON.stringify(await catalog(req.url === "/__dna/discovery")))
     }
     const file = files.get(req.url)
     if (!file || !["GET", "HEAD"].includes(req.method)) return deny(res)
@@ -129,5 +134,5 @@ const server = createServer(async (req, res) => {
   }
 })
 server.listen(port, "127.0.0.1", () =>
-  console.log("Music DNA · " + count + " local recordings · " + origin + "/music-dna?dataset=local")
+  console.log("Music DNA · " + count + " local recordings · " + origin + "/music-dna?dataset=local", "\nFan Discovery · " + origin + "/discover?dataset=local")
 )

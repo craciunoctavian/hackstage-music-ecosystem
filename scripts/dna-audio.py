@@ -15,9 +15,9 @@ CACHE = ROOT / ".music-dna"
 RATE = 44100
 
 
-def decode(name):
-    path = DATA / name
-    if path.parent != DATA or path.is_symlink() or path.stat().st_size > 96 * 1024**2:
+def decode(name, directory=DATA):
+    path = directory / name
+    if path.parent != directory or path.is_symlink() or path.stat().st_size > 96 * 1024**2:
         raise ValueError("Invalid source")
     with sf.SoundFile(path) as f:
         if f.channels not in (1, 2) or not 3 <= f.frames / f.samplerate <= 600:
@@ -28,8 +28,13 @@ def decode(name):
     return x
 
 
-if __name__ == "__main__" and sys.argv[1:2] == ["decode"]:
-    audio = decode(sys.argv[2])
+if __name__ == "__main__" and sys.argv[1:2] in (["decode"], ["decode-public"]):
+    if sys.argv[1] == "decode-public":
+        if not re.fullmatch(r"[0-9]+[.]mp3", sys.argv[2]):
+            raise ValueError("Expected a numeric public track filename")
+        audio = decode(sys.argv[2], ROOT / "public" / "audio")
+    else:
+        audio = decode(sys.argv[2])
     sys.stdout.buffer.write(struct.pack("<I", audio.shape[1]))
     sys.stdout.buffer.write(audio.T.astype("<f4", copy=False).tobytes())
 

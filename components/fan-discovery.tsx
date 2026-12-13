@@ -7,12 +7,15 @@ import {
     useMemo,
     useRef,
     useState,
-    type PointerEvent,
 } from "react";
 import {
-    ArrowDown,
+    ArrowUpRight,
+    ChevronDown,
+    ChevronRight,
+    Guitar,
+    Moon,
+    Zap,
     ArrowRight,
-    ArrowUp,
     AudioLines,
     Bookmark,
     Check,
@@ -21,11 +24,9 @@ import {
     Heart,
     Info,
     ListMusic,
-    Music2,
     Radio,
     Search,
     Share2,
-    ShieldCheck,
     SlidersHorizontal,
     Sparkles,
     Stamp,
@@ -35,9 +36,8 @@ import {
     Waves,
     X,
     BarChart3,
-    RotateCcw,
 } from "lucide-react";
-import { artists, byline, clock } from "@/lib/music";
+import { artists, byline } from "@/lib/music";
 import {
     challenges,
     communities,
@@ -50,6 +50,7 @@ import {
     type DiscoveryAction,
     type DiscoveryEvent,
     type DiscoverySong,
+    type DiscoveryMatch,
 } from "@/lib/discovery";
 import { observeDiscoveryHook } from "@/lib/discovery-telemetry";
 import { useAccount } from "./account";
@@ -57,6 +58,10 @@ import { useDiscoveryHook, useHubActions, useLikes, usePlaying } from "./hub-con
 import { useDiscoveryState } from "./discovery-state";
 import { DiscoveryChallenges } from "./discovery-challenges";
 import { DiscoveryInsights } from "./discovery-insights";
+import { DiscoveryDeck } from "./discovery-deck";
+import { DatasetDiscovery } from "./dataset-discovery";
+import { useSearchParams } from "next/navigation";
+import { HardDrive } from "lucide-react";
 import { FanPassport } from "./fan-passport";
 import { Avatar, Cover, PlayIcon } from "./tracks";
 import { Button } from "./ui/button";
@@ -65,6 +70,13 @@ import { Modal } from "./ui/dialog";
 type Tab = "discover" | "saved" | "passport" | "challenges" | "feedback";
 type Mode = "for-you" | "emerging" | "previews";
 type Selection = { id: number; reason: string };
+
+const moodChips = [
+    { label: "Night drive", icon: Moon, value: moodPresets[0] },
+    { label: "Focus", icon: Headphones, value: moodPresets[1] },
+    { label: "Acoustic", icon: Guitar, value: moodPresets[2] },
+    { label: "Dance", icon: Zap, value: moodPresets[3] },
+];
 
 const tabs = [
     { id: "discover", label: "Hook feed", icon: Compass },
@@ -85,7 +97,10 @@ function DiscoveryLoading() {
 
 export function FanDiscovery() {
     const { account, loading } = useAccount();
+    const params = useSearchParams();
     if (loading) return <DiscoveryLoading />;
+    if (params.get("dataset") === "local")
+        return <DatasetDiscovery key={account?.id ?? "guest"} />;
     return (
         <DiscoverySession
             key={account?.id ?? "guest"}
@@ -112,16 +127,17 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
     const [aboutOpen, setAboutOpen] = useState(false);
     const [notice, setNotice] = useState("");
     const [shareFallback, setShareFallback] = useState("");
-    const [hookProgress, setHookProgress] = useState(0);
+    const [localAvailable, setLocalAvailable] = useState(false);
+    const [forward, setForward] = useState<number[]>([]);
     const observer = useRef<(() => void) | null>(null);
     const observedTrack = useRef<number | null>(null);
     const shareBusy = useRef(false);
-    const pointer = useRef<{ x: number; y: number } | null>(null);
     const mounted = useRef(true);
 
     useEffect(() => {
         mounted.current = true;
         const frame = requestAnimationFrame(() => {
+            setLocalAvailable(window.location.hostname === "localhost");
             const value = new URLSearchParams(window.location.search).get(
                 "track",
             );
@@ -153,30 +169,10 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
     }, [hook]);
 
     useEffect(() => {
-        const el = audio.current;
-        if (!el) return;
-        const update = () =>
-            setHookProgress(
-                hook
-                    ? Math.min(
-                          1,
-                          Math.max(
-                              0,
-                              (el.currentTime - hook.start) /
-                                  (hook.end - hook.start),
-                          ),
-                      )
-                    : 0,
-            );
-        el.addEventListener("timeupdate", update);
-        el.addEventListener("loadedmetadata", update);
-        const frame = requestAnimationFrame(update);
-        return () => {
-            cancelAnimationFrame(frame);
-            el.removeEventListener("timeupdate", update);
-            el.removeEventListener("loadedmetadata", update);
-        };
-    }, [audio, hook]);
+        if (!notice) return;
+        const timer = setTimeout(() => setNotice(""), 3200);
+        return () => clearTimeout(timer);
+    }, [notice]);
 
     const event = useCallback(
         (trackId: number, type: DiscoveryEvent["type"]) => {
@@ -191,24 +187,19 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
         [change],
     );
 
-    const ranked = useMemo(
-        () =>
-            state
-                ? rankDiscovery({
-                      genres: state.genres,
-                      query,
-                      savedIds: likes.filter(
-                          (id): id is number => typeof id === "number",
-                      ),
-                      skippedIds: state.skippedIds,
-                      followedArtistIds: state.followedArtistIds,
-                      mode,
-                  }).filter(
-                      ({ song }) => !community || song.community === community,
-                  )
-                : [],
+    const getMix = useCallback((skippedIds: number[]) =>
+        state ? rankDiscovery({
+            genres: state.genres,
+            events: state.events,
+            query,
+            savedIds: likes.filter((id): id is number => typeof id === "number"),
+            skippedIds,
+            followedArtistIds: state.followedArtistIds,
+            mode,
+        }).filter(({ song }) => !community || song.community === community) : [],
         [state, query, likes, mode, community],
     );
+    const ranked = useMemo(() => getMix(state?.skippedIds ?? []), [getMix, state]);
     const available = ranked.filter(
         ({ song }) => !visited.includes(Number(song.track.id)),
     );
@@ -223,6 +214,14 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
           ? null
           : (available[0] ?? null);
     const song = activeMatch?.song;
+    // Revisit a queue jump in the same order when navigating back and forward.
+    const upcoming = available.filter(item => item.song !== song).sort((a, b) => {
+        const position = (item: DiscoveryMatch) => {
+            const index = forward.indexOf(Number(item.song.track.id));
+            return index < 0 ? forward.length : index;
+        };
+        return position(a) - position(b);
+    });
     const active = !!song && hook?.trackId === song.track.id;
     const audible = active && playing;
     const saved = discoveryCatalog.filter((item) =>
@@ -306,6 +305,7 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
     }
 
     function fullSong(item: DiscoverySong) {
+        pin(item);
         observer.current?.();
         observedTrack.current = null;
         playFullSong(item.track);
@@ -349,51 +349,40 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
         }
     }
 
-    function next(dismiss = false, direction: 1 | -1 = 1) {
-        if (!song) return;
+    function next(dismiss = false, direction: 1 | -1 = 1, pick?: DiscoveryMatch) {
+        if (!song || !state) return;
         const id = Number(song.track.id);
-        const continuePlaying = audible;
+        const previous = visited.at(-1);
         cancelPreview();
-        if (dismiss) {
-            action({ type: "skip", trackId: id });
-            event(id, "skip");
-            setNotice(
-                "Less like this. We’ll use the musical traits to tune your feed.",
-            );
+        let match: DiscoveryMatch | undefined = pick ?? upcoming[0];
+        if (direction === -1 && previous !== undefined) {
+            match = {
+                song: discoveryCatalog.find(item => item.track.id === previous)!,
+                reason: "Back to your previous discovery.",
+            };
+            setVisited(visited.slice(0, -1));
+            setForward([id, ...forward]);
+        } else {
+            if (dismiss) {
+                match = getMix([...state.skippedIds, id]).find(item =>
+                    !visited.includes(Number(item.song.track.id)));
+                action({ type: "skip", trackId: id });
+                event(id, "skip");
+                setNotice("We’ll recommend fewer tracks like this.");
+            }
+            setVisited([...visited, id]);
+            setForward(forward.filter(value => value !== match?.song.track.id));
         }
-        const nextVisited =
-            direction === 1 ? [...visited, id] : visited.slice(0, -1);
-        const previousId = visited.at(-1);
-        const nextMatch =
-            direction === -1 && previousId !== undefined
-                ? {
-                      song: discoveryCatalog.find(
-                          (item) => item.track.id === previousId,
-                      )!,
-                      reason: "Back to your previous discovery.",
-                  }
-                : ranked.find(
-                      (item) =>
-                          item.song.track.id !== id &&
-                          !nextVisited.includes(Number(item.song.track.id)),
-                  );
-        setVisited(nextVisited);
-        setExhausted(!nextMatch);
-        setSelection(
-            nextMatch
-                ? {
-                      id: Number(nextMatch.song.track.id),
-                      reason: nextMatch.reason,
-                  }
-                : null,
-        );
-        if (nextMatch && continuePlaying) preview(nextMatch.song);
+        setExhausted(!match);
+        setSelection(match ? { id: Number(match.song.track.id), reason: match.reason } : null);
+        if (match && (audible || pick)) preview(match.song);
     }
 
     function resetFeed(resetSkips = false) {
         cancelPreview();
         if (resetSkips) action({ type: "reset-skips" });
         setVisited([]);
+        setForward([]);
         setSelection(null);
         setExhausted(false);
     }
@@ -416,680 +405,178 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
         setNotice("");
     }
 
-    function endSwipe(e: PointerEvent<HTMLDivElement>) {
-        if (!pointer.current) return;
-        const dx = e.clientX - pointer.current.x;
-        const dy = e.clientY - pointer.current.y;
-        pointer.current = null;
-        if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-            if (dx < 0) next();
-            else if (visited.length) next(false, -1);
-        }
-    }
-
     if (!state) return <DiscoveryLoading />;
 
     return (
         <div className="fd-root">
             <div className="fd-page-heading">
-                <div>
-                    <p className="fd-kicker">
-                        <AudioLines size={15} /> RECOMMENDED FOR YOU
-                    </p>
-                    <h1>
-                        Fan <span>Discovery</span>
-                    </h1>
-                    <p>
-                        Hear short hooks by mood. For artists and full tracks,{" "}
-                        <Link className="text-primary-light hover:underline" href="/explore">
-                            explore the catalog
-                        </Link>.
-                    </p>
-                </div>
-                <button
-                    className="fd-passport-shortcut"
-                    onClick={() => changeTab("passport")}
-                >
-                    <Stamp size={21} />
-                    <span>
-                        <b>Your fan passport</b>
-                        <small>
-                            {state.discoveries.length} discoveries collected
-                        </small>
-                    </span>
-                    <ArrowRight size={17} />
-                </button>
-            </div>
-
-            <div className="fd-tabs" aria-label="Fan discovery sections">
-                {tabs.map(({ id, label, icon: Icon }) => (
-                    <button
-                        key={id}
-                        aria-current={tab === id ? "page" : undefined}
-                        onClick={() => changeTab(id)}
-                    >
-                        <Icon size={17} />
-                        {label}
-                        {id === "saved" && saved.length > 0 && (
-                            <small>{saved.length}</small>
-                        )}
-                    </button>
-                ))}
-            </div>
-            {storageError && (
-                <p role="alert" className="fd-error">
-                    {storageError}
-                </p>
-            )}
-            <div className="fd-status" role="status" aria-live="polite">
-                {notice}
-            </div>
-
-            {tab === "discover" && (
-                <>
-                    <form
-                        className="fd-mood-search"
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            search(draftQuery);
-                        }}
-                    >
-                        <Sparkles size={20} />
-                        <label className="sr-only" htmlFor="discovery-mood">
-                            Describe a mood or search a song or artist
-                        </label>
+                <h1>Fan <span>Discovery</span></h1>
+                {tab === "discover" && (
+                    <form className="fd-mood-search" onSubmit={(e) => {
+                        e.preventDefault();
+                        search(draftQuery);
+                    }}>
+                        <Sparkles size={17} />
                         <input
-                            id="discovery-mood"
+                            aria-label="Describe a mood or search a song or artist"
                             maxLength={200}
                             value={draftQuery}
                             onChange={(e) => setDraftQuery(e.target.value)}
-                            placeholder="Songs that sound like driving alone at night…"
+                            placeholder="Search by mood, song or artist"
                         />
                         {(draftQuery || query) && (
-                            <button
-                                type="button"
-                                aria-label="Clear mood search"
-                                onClick={() => search("")}
-                            >
-                                <X size={17} />
+                            <button type="button" aria-label="Clear mood search" onClick={() => search("")}>
+                                <X size={16} />
                             </button>
                         )}
-                        <Button type="submit">
-                            <Search size={16} />
-                            <span>Find my sound</span>
-                        </Button>
+                        <button type="submit" aria-label="Find my sound"><Search size={17} /></button>
                     </form>
-                    <div className="fd-mood-presets">
-                        <span>Set the scene</span>
-                        {moodPresets.map((mood) => (
-                            <button
-                                key={mood}
-                                aria-pressed={query === mood}
-                                onClick={() => search(mood)}
-                            >
-                                {mood}
-                            </button>
-                        ))}
-                    </div>
-                    <div className="fd-feed-layout">
-                        <div className="fd-feed-main">
-                            <div className="fd-feed-tools">
-                                <div
-                                    className="fd-modes"
-                                    aria-label="Discovery mode"
-                                >
-                                    <button
-                                        aria-pressed={mode === "for-you"}
-                                        onClick={() => chooseMode("for-you")}
-                                    >
-                                        <Waves size={15} />
-                                        For you
-                                    </button>
-                                    <button
-                                        aria-pressed={mode === "emerging"}
-                                        onClick={() => chooseMode("emerging")}
-                                    >
-                                        Early finds
-                                    </button>
-                                    <button
-                                        aria-pressed={mode === "previews"}
-                                        onClick={() => chooseMode("previews")}
-                                    >
-                                        Preview room
-                                    </button>
-                                </div>
-                                <button
-                                    className="fd-tune"
-                                    onClick={() => {
-                                        cancelPreview();
-                                        setTasteOpen(true);
-                                    }}
-                                    aria-label="Tune your musical taste"
-                                >
-                                    <SlidersHorizontal size={16} />
-                                    <span>Tune your taste</span>
-                                </button>
-                            </div>
-                            {mode === "previews" && (
-                                <div className="fd-preview-note">
-                                    <Radio size={19} />
-                                    <div>
-                                        <b>Inside the preview room</b>
-                                        <p>
-                                            Try community-tagged public demos.
-                                            Artist-approved unreleased audio and
-                                            member-only access aren’t live yet.
-                                        </p>
-                                        <label
-                                            className="sr-only"
-                                            htmlFor="discovery-community"
-                                        >
-                                            Preview community
-                                        </label>
-                                        <select
-                                            id="discovery-community"
-                                            value={community}
-                                            onChange={(e) => {
-                                                resetFeed();
-                                                setCommunity(e.target.value);
-                                            }}
-                                        >
-                                            <option value="">
-                                                All demo communities
-                                            </option>
-                                            {communities.map((name) => (
-                                                <option key={name}>
-                                                    {name}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                </div>
-                            )}
-                            {mode === "emerging" && (
-                                <p className="fd-mode-note">
-                                    Discover before the hype. “Early find” is a
-                                    demo curation label, not a verified audience
-                                    or release-date claim.
-                                </p>
-                            )}
+                )}
+                <button className="fd-tune" onClick={() => {
+                    cancelPreview();
+                    setTasteOpen(true);
+                }} aria-label="Tune your musical taste">
+                    <SlidersHorizontal size={16} /> Tune taste
+                    {state.genres.length > 0 && <span>{state.genres.length}</span>}
+                </button>
+            </div>
 
-                            {song && activeMatch ? (
-                                <>
-                                    <div className="fd-card-row">
-                                        <article
-                                            className="fd-song-card"
-                                            aria-label={`Discover ${song.track.title}`}
-                                        >
-                                            <div
-                                                className="fd-artwork"
-                                                onPointerDown={(e) => {
-                                                    if (
-                                                        !(
-                                                            e.target as HTMLElement
-                                                        ).closest("button")
-                                                    )
-                                                        pointer.current = {
-                                                            x: e.clientX,
-                                                            y: e.clientY,
-                                                        };
-                                                }}
-                                                onPointerUp={endSwipe}
-                                                onPointerCancel={() => {
-                                                    pointer.current = null;
-                                                }}
-                                                tabIndex={0}
-                                                role="group"
-                                                aria-label="Song artwork. Use left and right arrow keys to browse tracks."
-                                                onKeyDown={(e) => {
-                                                    if (
-                                                        e.target !==
-                                                        e.currentTarget
-                                                    )
-                                                        return;
-                                                    if (
-                                                        e.key ===
-                                                            "ArrowRight" ||
-                                                        e.key === "ArrowDown"
-                                                    ) {
-                                                        e.preventDefault();
-                                                        next();
-                                                    }
-                                                    if (
-                                                        (e.key ===
-                                                            "ArrowLeft" ||
-                                                            e.key ===
-                                                                "ArrowUp") &&
-                                                        visited.length
-                                                    ) {
-                                                        e.preventDefault();
-                                                        next(false, -1);
-                                                    }
-                                                }}
-                                            >
-                                                <Cover track={song.track} />
-                                                <div className="fd-artwork-shade" />
-                                                <div className="fd-card-badges">
-                                                    <span>
-                                                        <Headphones size={13} />
-                                                        {song.hook.duration}s
-                                                        HOOK
-                                                    </span>
-                                                    {song.emerging && (
-                                                        <span className="fd-early">
-                                                            <Sparkles
-                                                                size={12}
-                                                            />
-                                                            EARLY FIND
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <button
-                                                    className="fd-big-play"
-                                                    aria-label={`${audible ? "Pause" : "Play"} ${song.hook.duration}-second hook from ${song.track.title}`}
-                                                    onClick={() => {
-                                                        pin(song);
-                                                        preview(song);
-                                                    }}
-                                                >
-                                                    <PlayIcon
-                                                        active={audible}
-                                                        size={29}
-                                                    />
-                                                </button>
-                                                <div
-                                                    className="fd-card-copy"
-                                                    aria-live="polite"
-                                                >
-                                                    <div className="fd-card-tags">
-                                                        <span>
-                                                            {song.genre}
-                                                        </span>
-                                                        <span>
-                                                            {song.moods[0]}
-                                                        </span>
-                                                    </div>
-                                                    <h2>{song.track.title}</h2>
-                                                    <p>{byline(song.track)}</p>
-                                                    <div className="fd-hook-position">
-                                                        <AudioLines size={15} />
-                                                        <span>
-                                                            {active
-                                                                ? `${clock(hookProgress * song.hook.duration)} / `
-                                                                : ""}
-                                                            {song.hook.duration}
-                                                            s hook ·{" "}
-                                                            {clock(
-                                                                song.hook.start,
-                                                            )}
-                                                            –
-                                                            {clock(
-                                                                song.hook
-                                                                    .start +
-                                                                    song.hook
-                                                                        .duration,
-                                                            )}
-                                                        </span>
-                                                        <span>
-                                                            {song.track.bpm} BPM
-                                                        </span>
-                                                    </div>
-                                                    <div
-                                                        className="fd-hook-meter"
-                                                        role="progressbar"
-                                                        aria-label="Hook playback progress"
-                                                        aria-valuenow={Math.round(
-                                                            active
-                                                                ? hookProgress *
-                                                                      100
-                                                                : 0,
-                                                        )}
-                                                        aria-valuemin={0}
-                                                        aria-valuemax={100}
-                                                    >
-                                                        <span
-                                                            style={{
-                                                                width: `${active ? hookProgress * 100 : 0}%`,
-                                                            }}
-                                                        />
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div className="fd-match">
-                                                <Sparkles size={16} />
-                                                <span>
-                                                    {activeMatch.reason}
-                                                </span>
-                                                <button
-                                                    aria-label="How discovery matching works"
-                                                    onClick={() =>
-                                                        setAboutOpen(true)
-                                                    }
-                                                >
-                                                    <Info size={16} />
-                                                </button>
-                                            </div>
-                                        </article>
-                                        <div className="fd-rail">
-                                            <button
-                                                className={
-                                                    likes.includes(
-                                                        song.track.id,
-                                                    )
-                                                        ? "fd-rail-active"
-                                                        : ""
-                                                }
-                                                aria-pressed={likes.includes(
-                                                    song.track.id,
-                                                )}
-                                                aria-label={`${likes.includes(song.track.id) ? "Unsave" : "Save"} ${song.track.title}`}
-                                                onClick={() => saveSong(song)}
-                                            >
-                                                <span>
-                                                    <Heart
-                                                        size={23}
-                                                        fill={
-                                                            likes.includes(
-                                                                song.track.id,
-                                                            )
-                                                                ? "currentColor"
-                                                                : "none"
-                                                        }
-                                                    />
-                                                </span>
-                                                <small>
-                                                    {likes.includes(
-                                                        song.track.id,
-                                                    )
-                                                        ? "Saved"
-                                                        : "Save"}
-                                                </small>
-                                            </button>
-                                            <button
-                                                aria-label={`Share ${song.track.title}`}
-                                                onClick={() => void share(song)}
-                                            >
-                                                <span>
-                                                    <Share2 size={22} />
-                                                </span>
-                                                <small>Share</small>
-                                            </button>
-                                            <button
-                                                aria-label={`Add ${song.track.title} to a playlist`}
-                                                onClick={() =>
-                                                    open({
-                                                        kind: "add",
-                                                        track: song.track,
-                                                    })
-                                                }
-                                            >
-                                                <span>
-                                                    <ListMusic size={23} />
-                                                </span>
-                                                <small>Playlist</small>
-                                            </button>
-                                            <button
-                                                aria-label={`Recommend less like ${song.track.title}`}
-                                                onClick={() => next(true)}
-                                            >
-                                                <span>
-                                                    <X size={24} />
-                                                </span>
-                                                <small>Not for me</small>
-                                            </button>
-                                        </div>
-                                    </div>
-                                    <div className="fd-track-detail">
-                                        <div>
-                                            <b>
-                                                A little more of this feeling?
-                                            </b>
-                                            <p>
-                                                {song.description.replace(
-                                                    "Synthetic public demo: ",
-                                                    "",
-                                                )}
-                                            </p>
-                                        </div>
-                                        <Button onClick={() => fullSong(song)}>
-                                            <Music2 size={17} />
-                                            Listen to full song
-                                            <ArrowRight size={16} />
-                                        </Button>
-                                    </div>
-                                    <div className="fd-artist-row">
-                                        {song.track.credits.map((artistId) => {
-                                            const followed =
-                                                state.followedArtistIds.includes(
-                                                    artistId,
-                                                );
-                                            return (
-                                                <div
-                                                    className="fd-artist"
-                                                    key={artistId}
-                                                >
-                                                    <button
-                                                        className="fd-artist-profile"
-                                                        onClick={() =>
-                                                            open({
-                                                                kind: "artist",
-                                                                id: artistId,
-                                                            })
-                                                        }
-                                                        aria-label={`View ${artists[artistId].name}`}
-                                                    >
-                                                        <Avatar id={artistId} />
-                                                        <span>
-                                                            <b>
-                                                                {
-                                                                    artists[
-                                                                        artistId
-                                                                    ].name
-                                                                }
-                                                            </b>
-                                                            <small>
-                                                                {
-                                                                    artists[
-                                                                        artistId
-                                                                    ].role
-                                                                }
-                                                            </small>
-                                                        </span>
-                                                    </button>
-                                                    <button
-                                                        className="fd-follow"
-                                                        aria-pressed={followed}
-                                                        onClick={() =>
-                                                            follow(
-                                                                song,
-                                                                artistId,
-                                                            )
-                                                        }
-                                                    >
-                                                        {followed ? (
-                                                            <UserCheck
-                                                                size={15}
-                                                            />
-                                                        ) : (
-                                                            <UserPlus
-                                                                size={15}
-                                                            />
-                                                        )}
-                                                        {followed
-                                                            ? "Following"
-                                                            : "Follow"}
-                                                    </button>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                    <div className="fd-browse-controls">
-                                        <span>
-                                            Swipe artwork to find your next
-                                            sound
-                                        </span>
-                                        <div>
-                                            <button
-                                                aria-label="Previous discovery"
-                                                disabled={!visited.length}
-                                                onClick={() => next(false, -1)}
-                                            >
-                                                <ArrowUp size={17} />
-                                            </button>
-                                            <button
-                                                aria-label="Next discovery"
-                                                onClick={() => next()}
-                                            >
-                                                <ArrowDown size={17} />
-                                            </button>
-                                        </div>
-                                    </div>
-                                </>
-                            ) : (
-                                <div className="fd-empty">
-                                    <Headphones size={38} />
-                                    <h2>
-                                        {query
-                                            ? "A different kind of feeling?"
-                                            : "You’ve heard this little corner of music."}
-                                    </h2>
-                                    <p>
-                                        {query
-                                            ? "No more matching demos in this selection. Try a scene above, a genre, an artist name, or a different community."
-                                            : "Revisit your saved finds, change your taste, or bring dismissed tracks back into the mix."}
-                                    </p>
-                                    <div>
-                                        <Button
-                                            variant="outline"
-                                            onClick={() => {
-                                                search("");
-                                                setCommunity("");
-                                                resetFeed(true);
-                                            }}
-                                        >
-                                            <RotateCcw size={16} />
-                                            Refresh the mix
-                                        </Button>
-                                        <Button
-                                            onClick={() => changeTab("saved")}
-                                        >
-                                            Your saved sounds
-                                            <ArrowRight size={16} />
-                                        </Button>
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                        <div className="fd-sidebar">
-                            <div className="fd-compass">
-                                <div className="fd-side-heading">
-                                    <span className="fd-icon-orbit">
-                                        <Waves size={20} />
-                                    </span>
-                                    <span>YOUR LISTENING COMPASS</span>
-                                </div>
-                                <h2>
-                                    Good music.
-                                    <br />
-                                    Your kind of good.
-                                </h2>
-                                <p>
-                                    No popularity contest. Your saves, skips,
-                                    moods, and musical taste shape what comes
-                                    next.
-                                </p>
-                                <div className="fd-taste-summary">
-                                    {state.genres.length ? (
-                                        state.genres.map((genre) => (
-                                            <span key={genre}>{genre}</span>
-                                        ))
-                                    ) : (
-                                        <span className="fd-open-ears">
-                                            Open ears. All genres welcome.
-                                        </span>
-                                    )}
-                                </div>
-                                <button
-                                    className="fd-text-link"
-                                    onClick={() => {
-                                        cancelPreview();
-                                        setTasteOpen(true);
-                                    }}
-                                >
-                                    Make it more you <ArrowRight size={15} />
-                                </button>
-                            </div>
-                            {song && (
-                                <div className="fd-sonic">
-                                    <div className="fd-side-heading">
-                                        <AudioLines size={17} />
-                                        <span>THE SHAPE OF THIS SOUND</span>
-                                    </div>
-                                    {[
-                                        ["Energy", song.features.energy],
-                                        ["Warmth", song.features.warmth],
-                                        ["Groove", song.features.danceability],
-                                    ].map(([label, value]) => (
-                                        <div
-                                            className="fd-sonic-row"
-                                            key={label}
-                                        >
-                                            <span>{label}</span>
-                                            <div
-                                                aria-label={`${label}: ${Math.round(Number(value) * 100)} out of 100`}
-                                            >
-                                                <i
-                                                    style={{
-                                                        width: `${Number(value) * 100}%`,
-                                                    }}
-                                                />
-                                            </div>
-                                        </div>
-                                    ))}
-                                    <p>
-                                        Curated demo traits, not live audio
-                                        analysis.
-                                    </p>
-                                </div>
-                            )}
-                            <button
-                                className="fd-challenge-teaser"
-                                onClick={() => changeTab("challenges")}
-                            >
-                                <div>
-                                    <Vote size={21} />
-                                    <span>YOUR EARS. YOUR CALL.</span>
-                                </div>
-                                <h3>
-                                    Which track stays
-                                    <br />
-                                    on repeat?
-                                </h3>
-                                <p>
-                                    Compare hooks. Pick your favorite.
-                                    <br />
-                                    Try a discovery challenge.
-                                </p>
-                                <span className="fd-text-link">
-                                    Cast your local vote{" "}
-                                    <ArrowRight size={15} />
-                                </span>
-                                <small>
-                                    {Object.keys(state.votes).length} /{" "}
-                                    {challenges.length} sample challenges
-                                    completed
-                                </small>
+            <div className="fd-tabs" role="group" aria-label="Fan discovery sections">
+                {tabs.map(({ id, label, icon: Icon }) => (
+                    <button key={id} aria-current={tab === id ? "page" : undefined}
+                        onClick={() => changeTab(id)}>
+                        <Icon size={17} />
+                        {label}
+                        {id === "saved" && saved.length > 0 && <small>{saved.length}</small>}
+                        {id === "passport" && state.discoveries.length > 0 && <small>{state.discoveries.length}</small>}
+                    </button>
+                ))}
+                {localAvailable && <Link href="/discover?dataset=local" prefetch={false}>
+                    <HardDrive size={16} /> Local dataset
+                </Link>}
+                <Link href="/explore">Explore catalog <ArrowUpRight size={15} /></Link>
+            </div>
+            {storageError && <p role="alert" className="fd-error">{storageError}</p>}
+            <div className="fd-status" role="status">{notice}</div>
+
+            {tab === "discover" && (
+                <>
+                    <div className="fd-filters">
+                        <div className="fd-mood-presets" role="group" aria-label="Mood shortcuts">
+                            <button aria-pressed={!query} onClick={() => search("")}>
+                                <Waves size={16} /> All moods
                             </button>
-                            <div className="fd-local-note">
-                                <ShieldCheck size={17} />
-                                <p>
-                                    Just your music, in this browser.
-                                    <br />
-                                    No listening data sent to an AI service.
-                                </p>
+                            {moodChips.map(({ label, icon: Icon, value }) => (
+                                <button key={value} aria-pressed={query === value}
+                                    onClick={() => search(query === value ? "" : value)}>
+                                    <Icon size={15} />{label}
+                                </button>
+                            ))}
+                        </div>
+                        <label className="fd-mode">
+                            <Radio size={16} />
+                            <select aria-label="Discovery mode" value={mode}
+                                onChange={e => chooseMode(e.target.value as Mode)}>
+                                <option value="for-you">For you</option>
+                                <option value="emerging">Early finds</option>
+                                <option value="previews">Preview room</option>
+                            </select>
+                            <ChevronDown size={15} />
+                        </label>
+                    </div>
+                    {mode === "previews" && (
+                        <div className="fd-preview-note">
+                            <select aria-label="Preview community" value={community}
+                                onChange={e => {
+                                    resetFeed();
+                                    setCommunity(e.target.value);
+                                }}>
+                                <option value="">All demo communities</option>
+                                {communities.map(name => <option key={name}>{name}</option>)}
+                            </select>
+                            Public demos grouped by community. No exclusive releases.
+                        </div>
+                    )}
+                    {mode === "emerging" && (
+                        <p className="fd-mode-note">Early finds are editorial picks from the demo catalog.</p>
+                    )}
+                    {song && activeMatch ? (
+                        <div className="fd-feed-layout">
+                            <DiscoveryDeck
+                                song={song}
+                                upcoming={upcoming.map(match => match.song)}
+                                position={visited.length}
+                                onPrevious={() => next(false, -1)}
+                                onNext={() => next()}
+                                onPick={item => next(false, 1, upcoming.find(match => match.song === item))}
+                                onReset={() => resetFeed()}
+                                onPreview={() => { pin(song); preview(song); }}
+                                onSave={() => saveSong(song)}
+                                onDismiss={() => next(true)}
+                                onFull={() => fullSong(song)}
+                                queueFooter={
+                                    <button className="fd-why" onClick={() => setAboutOpen(true)}>
+                                        <Info size={15} /> Why this track? <ChevronRight size={15} />
+                                    </button>
+                                }
+                                analysisLink={<Link href={`/music-dna?track=${song.track.id}`}>Full analysis <ArrowUpRight size={15} /></Link>}
+                                extraActions={<>
+                                    <button title="Add to playlist" aria-label={`Add ${song.track.title} to a playlist`}
+                                        onClick={() => open({ kind: "add", track: song.track })}>
+                                        <ListMusic size={19} /><span>Playlist</span>
+                                    </button>
+                                    <button title="Share" aria-label={`Share ${song.track.title}`} onClick={() => void share(song)}>
+                                        <Share2 size={18} /><span>Share</span>
+                                    </button>
+                                </>}
+                            >
+                                <h2>Behind the track</h2>
+                                <div className="fd-artist-row">
+                                    {song.track.credits.map(artistId => {
+                                        const artist = artists[artistId];
+                                        const followed = state.followedArtistIds.includes(artistId);
+                                        return (
+                                            <div className="fd-artist" key={artistId}>
+                                                <button className="fd-artist-profile" onClick={() => open({ kind: "artist", id: artistId })}
+                                                    aria-label={`View ${artist.name}`}>
+                                                    <Avatar id={artistId} />
+                                                    <span><b>{artist.name}</b><small>{artist.role}</small></span>
+                                                </button>
+                                                <button className="fd-follow" aria-pressed={followed}
+                                                    aria-label={`${followed ? "Unfollow" : "Follow"} ${artist.name}`}
+                                                    onClick={() => follow(song, artistId)}>
+                                                    {followed ? <UserCheck size={15} /> : <UserPlus size={15} />}
+                                                    {followed ? "Following" : "Follow"}
+                                                </button>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </DiscoveryDeck>
+                            <button className="fd-challenge-teaser" onClick={() => changeTab("challenges")}>
+                                <span><Vote size={18} /> Discovery challenges <ArrowRight size={16} /></span>
+                                Compare hooks and vote for your favorite.
+                                <small>{Object.keys(state.votes).length} of {challenges.length} completed</small>
+                            </button>
+                        </div>
+                    ) : (
+                        <div className="fd-empty">
+                            <Headphones size={36} />
+                            <h2>{exhausted ? "You reached the end of this mix." : "No matching hooks"}</h2>
+                            <p>{exhausted ? "Replay the selection or try another mood." : "Try another mood, check your genre filters or revisit your saved songs."}</p>
+                            <div>
+                                {exhausted && <Button onClick={() => resetFeed()}>Replay mix</Button>}
+                                <Button variant="outline" onClick={() => {
+                                    chooseMode("for-you");
+                                    setQuery("");
+                                    setDraftQuery("");
+                                    action({ type: "set-genres", genres: [] });
+                                }}>Clear filters</Button>
+                                {state.skippedIds.length > 0 && <Button variant="outline" onClick={() => resetFeed(true)}>Restore dismissed</Button>}
+                                <Button onClick={() => changeTab("saved")}>Saved tracks <ArrowRight size={16} /></Button>
                             </div>
                         </div>
-                    </div>
+                    )}
                 </>
             )}
 
@@ -1229,9 +716,9 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
                 </summary>
                 <p>
                     Nine synthetic public tracks and fictional artist profiles.
-                    Hooks and musical traits are curated; mood matching is a
-                    local, deterministic recommendation system, not a trained AI
-                    audio model. “Early finds” and community previews
+                    Music DNA analyzes the public recordings to select short
+                    highlights and compare tracks. Genres and moods are editorial.
+                    Recommendations use local listening history and preferences. “Early finds” and community previews
                     demonstrate the experience, not real exclusivity, global
                     discovery ranks, or artist release approvals.
                 </p>
@@ -1254,8 +741,7 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
                     close={() => setTasteOpen(false)}
                 >
                     <p className="mb-5 text-sm text-muted-foreground">
-                        Choose the sounds you come back to. These guide your mix
-                        without hiding everything else.
+                        Only show tracks in the genres you select. Choose All genres to remove this filter.
                     </p>
                     <div className="fd-taste-options">
                         {tasteOptions.map((genre) => (
@@ -1269,9 +755,7 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
                                           )
                                         : [...state.genres, genre];
                                     action({ type: "set-genres", genres });
-                                    setSelection(null);
-                                    setVisited([]);
-                                    setExhausted(false);
+                                    resetFeed();
                                 }}
                             >
                                 {genre}
@@ -1291,7 +775,10 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
                         >
                             All genres
                         </Button>
-                        <Button onClick={() => setTasteOpen(false)}>
+                        <Button onClick={() => {
+                            setTasteOpen(false);
+                            changeTab("discover");
+                        }}>
                             Find my next sound
                             <ArrowRight size={16} />
                         </Button>
@@ -1300,26 +787,23 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
             )}
             {aboutOpen && (
                 <Modal
-                    title="Signals, not charts"
+                    title="Why this track?"
                     close={() => setAboutOpen(false)}
                 >
                     <div className="space-y-4 text-sm text-muted-foreground">
+                        <p className="text-primary-light">{activeMatch?.reason}</p>
+                        {song && <p>{song.description}</p>}
                         <p>
-                            We match scene words and genres against curated
-                            musical tags. Your saved songs and skips add
-                            positive and negative musical-feature signals.
-                            Following an artist adds a taste signal, while a
-                            diversity pass makes room for other artists.
+                            Music DNA compares tempo, rhythm, loudness and frequency balance.
+                            Saves and completed hooks favor similar sounds. Dismissals move
+                            them down. We also mix in different artists.
                         </p>
                         <p>
-                            No popularity, follower counts, or paid placements
-                            are used in this prototype. The short hooks are
-                            editorial selections, not AI-generated highlights.
+                            The preview finder looks for sustained energy, repeated sections
+                            and changes in rhythm, then starts near a strong attack.
+                            The highlight may differ from the chorus.
                         </p>
-                        <p className="rounded-xl bg-primary/10 p-4 text-primary-light">
-                            A small catalog. An honest starting point. A
-                            music-first way to find what feels like you.
-                        </p>
+                        <p>Genre and mood tags come from the demo catalog. Your listening history stays in this browser.</p>
                     </div>
                 </Modal>
             )}
