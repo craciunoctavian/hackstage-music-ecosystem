@@ -75,9 +75,15 @@ export function toggleTrack(ids: TrackId[], id: TrackId) {
   return ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id]
 }
 
+// Extensionless URLs are issued by the optional desktop stem server.
+export function isDatasetSource(src: unknown): src is string {
+  return typeof src === "string" && /^\/__dna\/audio\/[a-f0-9]{64}(?:\.(?:mp3|wav|flac|ogg|m4a|aac))?$/.test(src)
+}
+
 export function trackSource(track: Track) {
   if (track.reviewProjectId) return track.src.startsWith("/api/review/stem/") ? "stem" : "mix"
-  if (track.src.startsWith("blob:") || track.src.startsWith("/__dna/audio/")) return "local"
+  if (track.src.startsWith("/__dna/audio/")) return track.src.includes(".") ? "dataset" : "local"
+  if (track.src.startsWith("blob:")) return "local"
   if (track.src.startsWith("/api/audio/")) return "private"
   return "catalog"
 }
@@ -87,6 +93,7 @@ export function byline(track: Track) {
     case "stem": return "Shared stem · members only"
     case "mix": return "Shared mix · members only"
     case "local": return "Local preview"
+    case "dataset": return "Demo dataset"
     case "private": return "Private upload"
   }
   return track.credits.map(id => artists[id].name).join(", ")

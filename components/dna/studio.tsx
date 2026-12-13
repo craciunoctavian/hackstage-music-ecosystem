@@ -9,13 +9,14 @@ import {
   AudioLines,
   Download,
   FileAudio,
+  Upload,
   HardDrive,
   X,
   ChevronDown,
   LoaderCircle,
 } from "lucide-react"
-import { tracks, type Track } from "@/lib/music"
-import { useCurrentTrack, useLibrary } from "../hub-context"
+import { isDatasetSource, tracks, type Track } from "@/lib/music"
+import { useCurrentTrack, useHubActions, useLibrary } from "../hub-context"
 import { isAudio, makeTrack, processTrack } from "@/lib/dna/browser"
 import { useDna, type Entry } from "./session"
 import { Results } from "./results"
@@ -39,7 +40,7 @@ export function Studio() {
   const library = useLibrary()
   const current = useCurrentTrack()
   const params = useSearchParams()
-  const localFolder = params.get("dataset") === "local"
+  const { open } = useHubActions()
   const requested = params.get("track")
   const [status, setStatus] = useState(""),
     [warnings, setWarnings] = useState<string[]>([])
@@ -52,12 +53,11 @@ export function Studio() {
   const source = library.find((t) => String(t.id) === requested)
   const busy = !!status
 
-  async function load(sources: Source[], refresh = false) {
+  async function load(sources: Source[], refresh = false, failures: string[] = []) {
     task.current?.abort()
     const job = new AbortController()
     task.current = job
     const signal = job.signal
-    const failures: string[] = []
     const nextSources = new Set(sources.map((x) => x.track?.src))
     const retained = refresh
       ? entries.filter((e) => !e.track.src.startsWith("/__dna/") || nextSources.has(e.track.src))
@@ -66,7 +66,10 @@ export function Studio() {
       setEntries((old) =>
         old.filter((e) => !e.track.src.startsWith("/__dna/") || nextSources.has(e.track.src))
       )
-    const seen = new Map(retained.map((v) => [v.dna.fingerprint, v.track.src]))
+    // A private upload must remain selectable even if its audio matches a demo.
+    const identity = (track: Track, fingerprint: string) =>
+      track.src.startsWith("/api/audio/") || isDatasetSource(track.src) ? track.src : fingerprint
+    const seen = new Map(retained.map((v) => [identity(v.track, v.dna.fingerprint), v.track.src]))
     let selected = refresh && retained.some((e) => e.track.src === active)
     setWarnings([])
     for (const [index, s] of sources.entries()) {
@@ -91,7 +94,8 @@ export function Studio() {
               separated: true,
             }
           : undefined
-        const previous = seen.get(dna.fingerprint)
+        const key = identity(track, dna.fingerprint)
+        const previous = seen.get(key)
         if (existing && refresh) {
           setEntries((old) =>
             old.map((e) =>
@@ -110,7 +114,7 @@ export function Studio() {
           if (owned) discard(owned)
           if (!selected) setActive(previous)
         } else {
-          seen.set(dna.fingerprint, track.src)
+          seen.set(key, track.src)
           const item = {
             track: { ...track, duration: dna.duration },
             role: s.role,
@@ -136,13 +140,13 @@ export function Studio() {
     }
   }
 
-  async function localCatalog(refresh = false) {
+  async function loadCatalog(refresh = false, first?: Source) {
     task.current?.abort()
     const t = new AbortController()
     task.current = t
-    setStatus("Reading local recordings…")
+    setStatus("Loading demo dataset…")
     try {
-      const res = await fetch("/__dna/catalog", { method: "POST", signal: t.signal, cache: "no-store" })
+      const res = await fetch("/__dna/catalog.json", { signal: t.signal, cache: "no-store" })
       if (!res.ok) throw new Error()
       type FileInfo = { src: string; title: string }
       const catalog: (FileInfo &
@@ -160,12 +164,15 @@ export function Studio() {
         credits: [],
         duration: 0,
       })
+      if (!catalog.length || !catalog.every(f => isDatasetSource(f.src) &&
+        (!f.vocals || isDatasetSource(f.vocals.src)) && (!f.backing || isDatasetSource(f.backing.src))))
+        throw new Error("Dataset unavailable")
       // A Discovery selection is carried in this tab, never in the URL.
       if (active.startsWith("/__dna/") && !refresh)
         catalog.sort((a, b) => Number(b.src === active) - Number(a.src === active))
       if (!t.signal.aborted)
         await load(
-          catalog.map((f) => ({
+          [...(first ? [first] : []), ...catalog.map((f): Source => ({
             track: track(f),
             role: f.role,
             size: f.size,
@@ -176,37 +183,44 @@ export function Studio() {
               f.vocals && f.backing
                 ? { center: track(f.vocals), backing: track(f.backing), separated: true }
                 : undefined,
-          })),
+          }))],
           refresh
         )
     } catch {
-      if (!t.signal.aborted) setStatus("")
-      if (!t.signal.aborted)
-        setWarnings(["Local catalog unavailable. Choose Open dataset to load the folder in this browser."])
+      if (t.signal.aborted) return
+      const warning = "Demo dataset unavailable. You can still add your own audio."
+      if (first) await load([first], false, [warning])
+      else if (!entries.length)
+        await load([tracks[5], tracks[0], tracks[1], tracks[3]].map(track => ({ track, role: "Demo" })), false, [warning])
+      else {
+        setStatus("")
+        setWarnings([warning])
+      }
     }
   }
   useEffect(() => {
-    // Start once per explicit navigation. Album and playback changes must not restart a batch.
+    // Start once per navigation, including when a requested private track finishes loading.
     const handle = setTimeout(() => {
-      if (requested) {
-        if (source) void load([{ track: source, role: typeof source.id === "number" ? "Demo" : "Song" }])
-        else setWarnings(["Track unavailable. Select it from the library once it has loaded."])
-      } else if (localFolder && (!entries.some((x) => x.track.src.startsWith("/__dna/")) ||
-        (active.startsWith("/__dna/") && !entries.some(x => x.track.src === active)))) {
-        void localCatalog()
-      } else if (!entries.length) {
-        const recent = library.find((t) => t.src === current.src)
-        const head = recent && typeof recent.id === "string" ? recent : tracks[5]
-        const defaults = [head, tracks[0], tracks[1], tracks[3]]
-        void load(defaults.map((track) => ({ track, role: typeof track.id === "number" ? "Demo" : "Song" })))
+      if (requested && !source) {
+        setWarnings(["Track unavailable. Select it from My Library once it has loaded."])
+        return
       }
+      const recent = !requested && !entries.length && !active
+        ? library.find(t => t.src === current.src && typeof t.id === "string")
+        : undefined
+      const head = source ?? recent
+      const first: Source | undefined = head ? { track: head, role: typeof head.id === "number" ? "Demo" : "Song" } : undefined
+      if (!entries.some(x => isDatasetSource(x.track.src)) ||
+        (isDatasetSource(active) && !entries.some(x => x.track.src === active)))
+        void loadCatalog(false, first)
+      else if (first) void load([first])
     }, 0)
     return () => {
       clearTimeout(handle)
       task.current?.abort()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requested, source?.src, localFolder])
+  }, [requested, source?.src])
 
   function importFiles(list: FileList, asFolder = false) {
     const audio = Array.from(list).filter(isAudio)
@@ -243,35 +257,36 @@ export function Studio() {
           <h1>Music DNA</h1>
           <span className="dn-safe">
             <HardDrive />
-            {localFolder
-              ? "Local dataset · Private on this device"
-              : "Local analysis · Private to this session"}
+            {song?.track.src.startsWith("/api/audio/") ? "Private upload" :
+              isDatasetSource(song?.track.src) ? "Demo dataset" : "Session audio"} · Browser analysis
           </span>
         </div>
         <div className="dn-actions">
-          {localFolder && <Link className="dn-btn" href="/discover?dataset=local"><AudioLines /> Discovery</Link>}
-          {localFolder && (
-            <button
-              className="dn-btn"
-              aria-label="Refresh local dataset"
-              title="Load new files and prepared vocal profiles"
-              disabled={busy}
-              onClick={() => void localCatalog(true)}
-            >
-              <RefreshCw />
-            </button>
-          )}
+          <Link className="dn-btn" href="/discover?dataset=demo"><AudioLines /> Discovery</Link>
+          <button
+            className="dn-btn"
+            aria-label="Refresh demo dataset"
+            title="Load new files and prepared vocal profiles"
+            disabled={busy}
+            onClick={() => void loadCatalog(true)}
+          >
+            <RefreshCw />
+          </button>
           <button
             className="dn-btn"
             title="Import your dataset folder locally"
             onClick={() => folder.current?.click()}
           >
             <FolderOpen />
-            Open dataset
+            Open folder
           </button>
-          <button className="dn-btn primary" onClick={() => files.current?.click()}>
+          <button className="dn-btn" onClick={() => files.current?.click()}>
             <FileAudio />
-            Add audio
+            Local files
+          </button>
+          <button className="dn-btn primary" onClick={() => open({ kind: "upload", source: "private" })}>
+            <Upload />
+            Upload
           </button>
           <button className="dn-btn" onClick={() => exportButton.current?.click()} disabled={!song}>
             <Download />
@@ -350,7 +365,7 @@ export function Studio() {
             </button>
           </div>
         ) : (
-          <small>{entries.length} analyzed · Drop audio anywhere</small>
+          <small>{entries.length} analyzed · Drop files for local analysis</small>
         )}
       </div>
       {warnings.length > 0 && (

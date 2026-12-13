@@ -62,12 +62,14 @@ export async function getUploads(accountId: string, signal?: AbortSignal) {
 
 function durationOf(src: string, signal: AbortSignal) {
     return new Promise<number>((resolve, reject) => {
+        signal.throwIfAborted();
         const audio = new Audio();
         function done() {
             signal.removeEventListener("abort", done);
             audio.onloadedmetadata = audio.onerror = null;
             if (
                 signal.aborted ||
+                audio.error ||
                 !Number.isFinite(audio.duration) ||
                 audio.duration <= 0
             ) {
@@ -99,7 +101,7 @@ export async function addAudio(
             file.size > maxBytes)
     )
         throw new Error(
-            "Choose an MP3, WAV, FLAC, M4A, OGG, WebM or AAC up to 50 MB.",
+            "Choose an MP3, WAV, FLAC, M4A, OGG, WebM or AAC up to 50 MiB.",
         );
     const title = (
         file.name.replace(/\.[^.]+$/, "").trim() || "Untitled track"
@@ -122,7 +124,9 @@ export async function addAudio(
         const signed = await accountRequest<{ file: string; url: string }>(
             "upload",
             { accountId, extension, size: file.size },
+            signal,
         );
+        signal.throwIfAborted();
         const form = new FormData();
         form.set("cacheControl", "0");
         form.set("metadata", JSON.stringify({ title, duration }));
@@ -133,13 +137,19 @@ export async function addAudio(
         );
         const result = await fetch(signed.url, {
             method: "PUT",
+            headers: { "x-upsert": "false" },
             body: form,
             signal,
             credentials: "omit",
             referrerPolicy: "no-referrer",
         });
-        if (!result.ok)
-            throw new Error("The private upload failed. Try again.");
+        if (!result.ok) {
+            if (result.status === 413)
+                throw new Error("This file exceeds the private storage limit. Choose a smaller file.");
+            if ([401, 403].includes(result.status))
+                throw new Error("Upload permission expired. Sign in again and retry.");
+            throw new Error("The private upload failed. Try again or choose Local preview.");
+        }
         return cloudTrack({ file: signed.file, title, duration });
     } finally {
         if (!keepPreview) URL.revokeObjectURL(src);

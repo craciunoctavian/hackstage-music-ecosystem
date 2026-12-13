@@ -730,3 +730,14 @@ test("review metadata timeout cannot autoplay late metadata and can be retried",
     assert.equal(audio.paused, false);
     assert.equal(errors.length, 1);
 });
+
+test("static dataset hooks accept only hashed audio assets and exclude private media", () => {
+    const file = localFile(0);
+    for (const suffix of [".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac"]) {
+        const { track } = datasetSong({ ...file, src: file.src + suffix });
+        assert.equal(trackSource(track), "dataset");
+        assert.equal(isPublicDiscoveryTrack(track), false);
+    }
+    for (const suffix of [".json", ".mp3?token=123", ".wav/../secret", ".js", ".wav#x"])
+        assert.equal(datasetSong({ ...file, src: file.src + suffix }), null);
+});

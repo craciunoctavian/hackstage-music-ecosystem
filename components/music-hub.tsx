@@ -445,14 +445,14 @@ export function MusicHub({ children }: { children: ReactNode }) {
         else setPlaying(false);
     }
 
-    const upload = useStableAction((track: Track) => {
+    const upload = useStableAction((track: Track, autoplay: boolean) => {
         if (track.src.startsWith("blob:")) previews.current.add(track.src);
         setLibrary((old) => [
             track,
             ...old.filter((item) => item.id !== track.id),
         ]);
         open(null);
-        play(track, [track]);
+        if (autoplay) play(track, [track]);
     });
     const saveLists = useStableAction((lists: Playlist[]) => save(likes, lists));
 

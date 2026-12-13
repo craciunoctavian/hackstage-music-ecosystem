@@ -99,7 +99,7 @@ export function FanDiscovery() {
     const { account, loading } = useAccount();
     const params = useSearchParams();
     if (loading) return <DiscoveryLoading />;
-    if (params.get("dataset") === "local")
+    if (["demo", "local"].includes(params.get("dataset") ?? ""))
         return <DatasetDiscovery key={account?.id ?? "guest"} />;
     return (
         <DiscoverySession
@@ -127,7 +127,6 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
     const [aboutOpen, setAboutOpen] = useState(false);
     const [notice, setNotice] = useState("");
     const [shareFallback, setShareFallback] = useState("");
-    const [localAvailable, setLocalAvailable] = useState(false);
     const [forward, setForward] = useState<number[]>([]);
     const observer = useRef<(() => void) | null>(null);
     const observedTrack = useRef<number | null>(null);
@@ -137,7 +136,6 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
     useEffect(() => {
         mounted.current = true;
         const frame = requestAnimationFrame(() => {
-            setLocalAvailable(window.location.hostname === "localhost");
             const value = new URLSearchParams(window.location.search).get(
                 "track",
             );
@@ -451,9 +449,9 @@ function DiscoverySession({ accountId }: { accountId?: string }) {
                         {id === "passport" && state.discoveries.length > 0 && <small>{state.discoveries.length}</small>}
                     </button>
                 ))}
-                {localAvailable && <Link href="/discover?dataset=local" prefetch={false}>
-                    <HardDrive size={16} /> Local dataset
-                </Link>}
+                <Link href="/discover?dataset=demo" prefetch={false}>
+                    <HardDrive size={16} /> Demo dataset
+                </Link>
                 <Link href="/explore">Explore catalog <ArrowUpRight size={15} /></Link>
             </div>
             {storageError && <p role="alert" className="fd-error">{storageError}</p>}

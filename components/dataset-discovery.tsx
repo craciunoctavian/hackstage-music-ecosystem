@@ -16,7 +16,7 @@ const filters = ["All", "Song", "Reference", "Beat", "Saved"] as const
 
 function DatasetAnalysis({ song }: { song: DatasetSong }) {
   const { setActive } = useDna()
-  return <Link href="/music-dna?dataset=local" onClick={() => setActive(song.track.src)}>
+  return <Link href="/music-dna" onClick={() => setActive(song.track.src)}>
     Full analysis <ArrowUpRight size={15} />
   </Link>
 }
@@ -32,7 +32,7 @@ function DatasetSession({ refresh }: { refresh: () => void }) {
   const playing = usePlaying()
   const likes = useLikes()
   const [songs, setSongs] = useState<DatasetSong[]>([])
-  const [status, setStatus] = useState("Reading local recordings…")
+  const [status, setStatus] = useState("Loading demo dataset…")
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<DatasetFilter>("All")
   const [query, setQuery] = useState("")
@@ -47,8 +47,7 @@ function DatasetSession({ refresh }: { refresh: () => void }) {
     const controller = new AbortController()
     const { signal } = controller
     async function load() {
-      if (location.hostname !== "localhost") throw new Error()
-      const response = await fetch("/__dna/discovery", { method: "POST", cache: "no-store", signal })
+      const response = await fetch("/__dna/discovery.json", { cache: "no-store", signal })
       if (!response.ok) throw new Error()
       const files: unknown[] = await response.json()
       if (!Array.isArray(files)) throw new Error()
@@ -80,10 +79,10 @@ function DatasetSession({ refresh }: { refresh: () => void }) {
       }
       const skipped = files.length - ready.length
       setStatus(ready.length ? `${ready.length} tracks${skipped ? " · " + skipped + " unavailable" : ""}` :
-        "No playable tracks. Add recordings between 15 seconds and 10 minutes to dataset/ and refresh.")
+        "No playable recordings between 15 seconds and 10 minutes.")
     }
     load().catch(() => {
-      if (!signal.aborted) setStatus("The dataset is available on the Music DNA local server. Run npm run dna:local after building the app.")
+      if (!signal.aborted) setStatus("Couldn’t load the demo dataset. Refresh to try again.")
     }).finally(() => {
       if (!signal.aborted) setLoading(false)
     })
@@ -153,7 +152,7 @@ function DatasetSession({ refresh }: { refresh: () => void }) {
       <h1>Fan <span>Discovery</span></h1>
       <div className="fd-mood-search">
         <Search size={16} />
-        <input aria-label="Search local recordings" placeholder="Search title, artist, BPM or key"
+        <input aria-label="Search demo recordings" placeholder="Search title, artist, BPM or key"
           value={query} onChange={event => { reset(); setQuery(event.target.value) }} />
         {query && <button aria-label="Clear search" onClick={() => { reset(); setQuery("") }}><X size={15} /></button>}
       </div>
@@ -161,7 +160,7 @@ function DatasetSession({ refresh }: { refresh: () => void }) {
     </div>
     <div className="fd-tabs">
       <Link href="/discover"><Compass size={16} /> Public feed</Link>
-      <span aria-current="page"><HardDrive size={16} /> Local dataset</span>
+      <span aria-current="page"><HardDrive size={16} /> Demo dataset</span>
       <span role="status">{status}</span>
     </div>
     {songs.length > 0 && <div className="fd-filters">
@@ -189,14 +188,14 @@ function DatasetSession({ refresh }: { refresh: () => void }) {
         }}
         onDismiss={() => dismiss(song)}
         onFull={() => { stop(); setSelection(song); playFullSong(song.track) }}
-        queueFooter={<span className="fd-why"><HardDrive size={15} /> Private on this device</span>}
+        queueFooter={<span className="fd-why"><HardDrive size={15} /> Shared demo recordings</span>}
         analysisLink={<DatasetAnalysis song={song} />}
       />
-      <p className="fd-mode-note">Saves, completed hooks and dismissals shape this mix. Saves last until you reload the app. Local tracks stay out of public links and Fan Passport.</p>
+      <p className="fd-mode-note">Saves, completed hooks and dismissals shape this mix. Saves last until you reload the app. Private uploads stay in My Library and Music DNA.</p>
     </div> : songs.length > 0 ? <div className="fd-empty">
       <h2>{history.length ? "End of this selection" : filter === "Saved" ? "No saved matches" : "No matching recordings"}</h2>
       <button className="fd-tune" onClick={() => { reset(); setQuery(""); setFilter("All") }}>Browse all tracks</button>
-    </div> : <div className="fd-empty"><HardDrive size={30} /><h2>{loading ? "Preparing your mix…" : "Local dataset unavailable"}</h2>
+    </div> : <div className="fd-empty"><HardDrive size={30} /><h2>{loading ? "Preparing your mix…" : "Demo dataset unavailable"}</h2>
       <Link href="/discover" className="fd-text-link">Return to public feed</Link></div>}
   </div>
 }

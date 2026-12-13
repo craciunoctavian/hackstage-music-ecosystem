@@ -22,7 +22,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The listening demo needs no API keys or external services. Catalog profiles are fictional and audio is synthesized. Likes, playlists and discovery activity stay in this browser; local audio previews disappear on reload.
+Open [localhost:3000](http://localhost:3000). The listening demo needs no API keys or external services. The nine original catalog tracks are synthesized. The separate demo dataset contains actual recordings. Likes, playlists and discovery activity stay in this browser; local audio previews disappear on reload.
 
 ## Fan Discovery analysis
 
@@ -60,13 +60,15 @@ For prototype signup, enable email/password Auth, turn **Confirm email off**, an
 
 Connect listings require administrator approval. Messages are text-only; accepting an introduction does not grant project access. Email delivery, payments and licensing are not implemented.
 
-## Optional Music DNA tools
+## Demo dataset and private uploads
 
-For a private local dataset, put recordings in `dataset/` (never `public/`), run `npm run build`, then `npm run dna:local`. Open [Music DNA](http://localhost:3037/music-dna?dataset=local) or [Fan Discovery](http://localhost:3037/discover?dataset=local) on the same computer.
+Music DNA loads the repository dataset automatically. In Fan Discovery, choose **Demo dataset** or visit [the dataset feed](http://localhost:3000/discover?dataset=demo). Existing links with `?dataset=local` still work. Saves in this feed last until reload.
 
-Run `npm run dna:index` with the Python environment below to cache Music DNA, waveforms and hooks without preparing stems. Click **Refresh** in Discovery after adding recordings. The browser analyzes uncached tracks one at a time. Local saves last until reload. Private recordings stay out of public links and Fan Passport.
+**Everything in `dataset/` ships with the prototype.** Only put recordings there that you intend to share with everyone who can reach the app. Each dev start and build generates static audio and two catalogs under `public/__dna/`. Git tracks the source recordings and `dataset/index.json`, which stores DNA, hooks and available vocal measurements keyed by audio content. The generated copies, model files and separated stems stay out of Git.
 
-Cached analysis and Demucs stems require a Python virtual environment at `.venv-dna` with [these dependencies](scripts/requirements-dna.txt), then `npm run dna:prepare`. First use downloads model weights; recordings and derived files are Git-ignored.
+To add demo recordings, put supported files in the top level of `dataset/` and restart the dev server or rebuild. Unindexed files are analyzed in the browser. Run `npm run dna:index` to precompute MP3, WAV, FLAC and OGG analysis and commit the updated index with the recordings. This needs the Python environment described above. For optional Demucs profiles, install [the full dependencies](scripts/requirements-dna.txt) in `.venv-dna` and run `npm run dna:prepare`. The optional `npm run dna:local` launcher after a build provides live folder refresh and separated stem playback on localhost port 3037.
+
+**User uploads are separate.** With Auth and media storage configured, sign in and choose **Upload** to save a recording to your private My Library (50 MiB maximum). Music DNA opens automatically unless you uncheck that option. Analysis supports 3 seconds to 10 minutes of mono or stereo audio. To analyze audio without saving it, choose **Local files** in Music DNA. Neither path adds files to the repository or Discovery.
 
 Optional Gemini analysis uses server-only `GEMINI_API_KEY` (`DNA_MODEL` overrides the model). Audio/chat data is shared only with explicit consent; provider charges may apply. Hosted use also requires `DNA_CLOUD_ENABLED=true`, authentication and provider spending limits.
 

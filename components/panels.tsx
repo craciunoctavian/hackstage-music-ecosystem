@@ -1,8 +1,10 @@
 "use client"
 
 import { memo, useEffect, useRef, useState } from "react"
+import { useRouter } from "next/navigation"
 import { Check, ChevronRight, LockKeyhole, Plus, Upload } from "lucide-react"
 import { artists, projects, searchMusic, toggleTrack, type Playlist, type Track } from "@/lib/music"
+import { prepareUploadAnalysis } from "@/lib/dna/browser"
 import { addAudio } from "@/lib/hub-client"
 import { AccountPanel, useAccount } from "./account"
 import { AlertsPanel } from "./connect-alerts"
@@ -13,7 +15,7 @@ import { Modal } from "./ui/dialog"
 
 type Props = {
   panel: Panel
-  upload: (track: Track) => void
+  upload: (track: Track, autoplay: boolean) => void
   saveLists: (lists: Playlist[]) => void
 }
 
@@ -33,6 +35,7 @@ function ManageCurrentTrack({ settings = false }: { settings?: boolean }) {
 
 export const Panels = memo(function Panels({ panel, upload, saveLists }: Props) {
   const { open } = useHubActions()
+  const router = useRouter()
   const playlists = usePlaylists()
   const library = useLibrary()
   const { account, configured } = useAccount()
@@ -43,6 +46,7 @@ export const Panels = memo(function Panels({ panel, upload, saveLists }: Props) 
     !!account && !(panel.kind === "upload" && panel.source === "local")
   )
   const cloud = !!account && privateUpload
+  const [analyze, setAnalyze] = useState(panel.kind === "upload" && panel.source !== "local")
   const [error, setError] = useState("")
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
@@ -59,8 +63,13 @@ export const Panels = memo(function Panels({ panel, upload, saveLists }: Props) 
       setError("")
       try {
         const track = await addAudio(file, cloud ? account?.id : undefined, task.signal)
-        if (!task.signal.aborted) upload(track)
-        else if (track.src.startsWith("blob:")) URL.revokeObjectURL(track.src)
+        if (task.signal.aborted) {
+          if (track.src.startsWith("blob:")) URL.revokeObjectURL(track.src)
+          return
+        }
+        if (analyze && cloud && track.duration <= 600) prepareUploadAnalysis(track, file)
+        upload(track, !analyze)
+        if (analyze) router.push("/music-dna?track=" + encodeURIComponent(String(track.id)))
       } catch (e) {
         if (!task.signal.aborted) setError(e instanceof Error ? e.message : "Couldn’t load that file.")
       } finally {
@@ -75,17 +84,21 @@ export const Panels = memo(function Panels({ panel, upload, saveLists }: Props) 
       </div>}
       <p className="muted mb-4" aria-live="polite">
         {cloud
-          ? "Only you can play this upload in My Library across devices. To share a mix, open a private review workspace in Projects."
+          ? "Saved to your private library across devices. Only you can access this recording."
           : "Local preview · No upload. The preview clears when you reload, close this tab or switch accounts."}
       </p>
+      <label className="mb-4 flex cursor-pointer items-center gap-2 text-sm">
+        <input type="checkbox" checked={analyze} disabled={busy} onChange={e => setAnalyze(e.target.checked)} />
+        {cloud ? "Open in Music DNA after upload" : "Analyze locally in Music DNA"}
+      </label>
       <label className={"drop" + (drag ? " drag" : "")}
         onDragOver={e => { e.preventDefault(); setDrag(true) }}
         onDragLeave={() => setDrag(false)}
-        onDrop={e => { e.preventDefault(); setDrag(false); add(e.dataTransfer.files[0]) }}>
+        onDrop={e => { e.preventDefault(); e.stopPropagation(); setDrag(false); add(e.dataTransfer.files[0]) }}>
         <Upload className="text-primary-light" />
         <strong aria-live="polite">{busy ? cloud ? "Uploading…" : "Reading file…" : "Drop audio here or choose a file"}</strong>
         <span className="muted">MP3, WAV, FLAC, M4A, OGG, WebM or AAC{cloud && " · 50 MiB max"}</span>
-        <input type="file" className="sr-only" accept="audio/*,.m4a,.flac" disabled={busy}
+        <input type="file" className="sr-only" accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg,.webm,.aac" disabled={busy}
           onChange={e => { void add(e.target.files?.[0]); e.target.value = "" }} />
       </label>
       {configured && !account && <button className="mt-4 text-primary-light" onClick={() => open({ kind: "account" })}>Sign in for private uploads</button>}

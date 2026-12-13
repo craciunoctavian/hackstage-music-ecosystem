@@ -1,5 +1,5 @@
 import { dnaSimilarity, type DiscoveryProfile } from "./dna/discovery"
-import type { Track, TrackId } from "./music"
+import { isDatasetSource, type Track, type TrackId } from "./music"
 
 export type DatasetRole = "Song" | "Reference" | "Beat"
 export type DatasetFile = {
@@ -25,12 +25,12 @@ export function isDatasetTrack(track: Track) {
 export function isDatasetFile(value: unknown): value is DatasetFile {
   if (!value || typeof value !== "object") return false
   const file = value as DatasetFile
-  return typeof file.src === "string" && /^\/__dna\/audio\/[a-f0-9]{64}$/.test(file.src)
+  return isDatasetSource(file.src)
     && typeof file.title === "string" && !!file.title.trim()
     && ["Song", "Reference", "Beat"].includes(file.role)
 }
 
-// Only grant playback to the immutable object built from a local catalog entry.
+// Only grant playback to the immutable object built from a dataset catalog entry.
 // A copied object, an arbitrary URL or a public-looking ID cannot opt in.
 export function datasetSong(file: DatasetFile): DatasetSong | null {
   const { duration, discovery: dna } = file

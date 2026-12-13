@@ -208,11 +208,11 @@ export function Navigation() {
                 </button>
                 <Button
                     className="upload"
-                    aria-label="Add audio"
+                    aria-label={account ? "Upload audio" : "Add audio"}
                     onClick={() => open({ kind: "upload" })}
                 >
                     <Upload size={17} />
-                    <span>Add audio</span>
+                    <span>{account ? "Upload" : "Add audio"}</span>
                 </Button>
                 <button
                     aria-label={

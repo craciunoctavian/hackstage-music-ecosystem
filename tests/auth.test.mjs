@@ -32,6 +32,8 @@ const hooks = registerHooks({
     },
 });
 const { POST } = await import("../app/api/account/route.ts");
+const { addAudio, getUploads } = await import("../lib/hub-client.ts");
+const { prepareUploadAnalysis, monoAudio } = await import("../lib/dna/browser.ts");
 hooks.deregister();
 
 const origin = "https://hub.example";
@@ -647,4 +649,88 @@ test("Google stays opt-in and its authorization redirect uses same-browser PKCE"
         redirect.searchParams.get("code_challenge"),
         createHash("sha256").update(values.get("hs-pkce")).digest("base64url"),
     );
+});
+
+test("private uploads use the signed owner path, persist metadata and reload in the same library", async (t) => {
+    environment(t);
+    session(t, { "hs-access": token });
+    const original = globalThis.Audio;
+    t.after(() => {
+        if (original) globalThis.Audio = original;
+        else delete globalThis.Audio;
+    });
+    globalThis.Audio = class {
+        duration = 47;
+        set src(value) {
+            assert.match(value, /^blob:/);
+            queueMicrotask(() => this.onloadedmetadata());
+        }
+        removeAttribute() {}
+        load() {}
+    };
+    const path = "/object/upload/sign/hub-audio/" + accountId + "/";
+    const storage = backend + "/storage/v1";
+    const rows = [];
+    let grant;
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        if (url === "/api/account") return POST(request(JSON.parse(init.body)));
+        if (url === grant) {
+            assert.equal(init.method, "PUT");
+            assert.equal(init.credentials, "omit");
+            assert.equal(init.headers["x-upsert"], "false");
+            const file = init.body.get("file");
+            assert.equal(file.type, "audio/mpeg");
+            assert.equal(await file.text(), "test bytes");
+            assert.equal(url, storage + path + file.name + "?token=test");
+            rows.push({ file: file.name, ...JSON.parse(init.body.get("metadata")) });
+            return Response.json({});
+        }
+        assert.equal(init.headers.Authorization, "Bearer " + token);
+        if (url === backend + "/auth/v1/user") return Response.json(user);
+        if (url.startsWith(storage + path)) {
+            const file = url.slice((storage + path).length);
+            assert.match(file, /^[a-f0-9-]{36}\.mp3$/);
+            grant = url + "?token=test";
+            return Response.json({ url: path + file + "?token=test" });
+        }
+        assert.ok(url.startsWith(backend + "/rest/v1/hub_audio?"));
+        return Response.json(rows);
+    });
+    const file = new File(["test bytes"], "My song.MP3");
+    const signal = new AbortController().signal;
+    const track = await addAudio(file, accountId, signal);
+    assert.equal(track.title, "My song");
+    assert.equal(track.duration, 47);
+    assert.equal(track.src, "/api/audio/" + track.id);
+    assert.deepEqual(await getUploads(accountId, signal), [track]);
+    await assert.rejects(addAudio(file, otherId, signal), { status: 401 });
+    await assert.rejects(addAudio(file, accountId, AbortSignal.abort()), { name: "AbortError" });
+    assert.equal(rows.length, 1);
+});
+
+test("Music DNA reads the just-uploaded file once, then requires private playback access", async (t) => {
+    const original = globalThis.OfflineAudioContext;
+    t.after(() => {
+        if (original) globalThis.OfflineAudioContext = original;
+        else delete globalThis.OfflineAudioContext;
+    });
+    const data = new Uint8Array(100).fill(42);
+    globalThis.OfflineAudioContext = class {
+        async decodeAudioData(bytes) {
+            assert.deepEqual(new Uint8Array(bytes), data);
+            return { duration: 4, numberOfChannels: 1, getChannelData: () => new Float32Array(64000) };
+        }
+    };
+    const track = { src: "/api/audio/private.wav", duration: 4 };
+    const signal = new AbortController().signal;
+    const fetch = t.mock.method(globalThis, "fetch", async (url, init) => {
+        assert.equal(url, track.src);
+        assert.equal(init.credentials, "same-origin");
+        return new Response(null, { status: 404 });
+    });
+    prepareUploadAnalysis(track, new File([data], "test.wav"));
+    await monoAudio(track, signal);
+    assert.equal(fetch.mock.callCount(), 0);
+    await assert.rejects(monoAudio(track, signal), /Could not read/);
+    assert.equal(fetch.mock.callCount(), 1);
 });

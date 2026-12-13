@@ -11,7 +11,7 @@ import { Avatar, Cover, PlayIcon } from "./tracks";
 import { DiscoveryWaveform } from "./discovery-waveform";
 
 type Song = DiscoverySong | DatasetSong;
-const credit = (item: Song) => "role" in item ? "Local dataset · " + item.role : byline(item.track);
+const credit = (item: Song) => "role" in item ? "Demo dataset · " + item.role : byline(item.track);
 
 export function DiscoveryDeck<T extends Song>({
     song, upcoming, position, onPrevious, onNext, onPick, onReset, onPreview,

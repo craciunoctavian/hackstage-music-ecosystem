@@ -1,4 +1,4 @@
-import type { Track } from "../music"
+import { isDatasetSource, type Track } from "../music"
 import type { VocalFeatures } from "./vocal"
 import type { DiscoveryProfile } from "./discovery"
 import type { Dna } from "./signal"
@@ -17,13 +17,30 @@ export function makeTrack(file: File, url: string): Track {
   }
 }
 
-async function decode(track: Track, signal: AbortSignal, rate: number) {
-  if (track.reviewProjectId) throw new Error("Choose a recording in My Library.")
-  if (track.duration > 600) throw new Error("Maximum recording length is 10 minutes.")
+// Keep the original file only for the first analysis after a successful private upload.
+// Track identity scopes it to this session. Later visits use the authenticated audio route.
+const originals = new WeakMap<Track, File>()
+export function prepareUploadAnalysis(track: Track, file: File) {
+  originals.set(track, file)
+}
+
+async function audioBytes(track: Track, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const file = originals.get(track)
+  if (file) {
+    originals.delete(track)
+    return file.arrayBuffer()
+  }
   const res = await fetch(track.src, { signal, cache: "no-store", credentials: "same-origin" })
   if (!res.ok) throw new Error("Could not read the recording.")
   if (Number(res.headers.get("content-length")) > limit) throw new Error("Choose a file up to 96 MiB.")
-  const bytes = await res.arrayBuffer()
+  return res.arrayBuffer()
+}
+
+async function decode(track: Track, signal: AbortSignal, rate: number) {
+  if (track.reviewProjectId) throw new Error("Choose a recording in My Library.")
+  if (track.duration > 600) throw new Error("Maximum recording length is 10 minutes.")
+  const bytes = await audioBytes(track, signal)
   if (bytes.byteLength < 44 || bytes.byteLength > limit) throw new Error("Incomplete file or over 96 MiB.")
   signal.throwIfAborted()
   const ctx = new OfflineAudioContext(2, 1, rate)
@@ -37,9 +54,9 @@ async function decode(track: Track, signal: AbortSignal, rate: number) {
 }
 
 type Stems = { center: ArrayBuffer; backing: ArrayBuffer }
-// The local launcher may have newly added files without a disk index.
+// New recordings may not yet have a precomputed hook.
 export async function processDatasetHook(src: string, signal: AbortSignal) {
-  if (!/^\/__dna\/audio\/[a-f0-9]{64}$/.test(src)) throw new Error("Invalid dataset file")
+  if (!isDatasetSource(src)) throw new Error("Invalid dataset file")
   const buf = await decode({ src, id: src, duration: 0, credits: [], title: "", cover: "" }, signal, 44100)
   const left = buf.getChannelData(0).slice()
   const right = buf.numberOfChannels > 1 ? buf.getChannelData(1).slice() : undefined

@@ -10,7 +10,7 @@ generated_images/
 .DS_Store
 .vercel/
 
-# Local-only recordings and generated stem previews
-/dataset/
+# Generated static copies, local analysis and stem previews
+/public/__dna/
 /.music-dna/
 /.venv-dna/
